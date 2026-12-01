@@ -17,6 +17,7 @@ Worthweave 0.3.12 updates dependencies and fixes two advisories in Rust librarie
 ### Security
 
 - Upgrade cookie to 0.18.3 and url to 2.5.9 to address RUSTSEC-2026-0594 and RUSTSEC-2026-0592.
+- Update the frontend development dependency cross-spawn to 7.1.2 to address GHSA-ghv9-86vm-4v8m.
 - Audit the default branch daily and verify dependency usage before applying Rust audit exceptions.
 
 ## [0.3.11] - 2026-11-21

@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.12] - 2026-12-01
+
+Worthweave 0.3.12 updates dependencies and fixes two advisories in Rust libraries used for URL and cookie handling.
+
+### Changed
+
+- Refresh frontend dependencies and update the SHA-2 library to 0.11.3.
+
+### Security
+
+- Upgrade cookie to 0.18.3 and url to 2.5.9 to address RUSTSEC-2026-0594 and RUSTSEC-2026-0592.
+- Update the frontend development dependency cross-spawn to 7.1.2 to address GHSA-ghv9-86vm-4v8m.
+- Audit the default branch daily and verify dependency usage before applying Rust audit exceptions.
+
 ## [0.3.11] - 2026-11-21
 
 Worthweave 0.3.11 updates the desktop runtime and SQLite, and includes the changes prepared for the unpublished 0.3.10 release.
@@ -214,7 +228,8 @@ Worthweave 0.3.1 makes portfolio results easier to scan and keeps dependency aud
 - Loopback-only local AI access, restrictive content security policy, and owner-only local storage.
 - Update archives signed by a dedicated key and verified against a public key embedded in the application.
 
-[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.11...HEAD
+[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.12...HEAD
+[0.3.12]: https://github.com/kabudu/worth-weave/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/kabudu/worth-weave/compare/v0.3.9...v0.3.11
 [0.3.10]: https://github.com/kabudu/worth-weave/compare/v0.3.9...v0.3.10
 [0.3.9]: https://github.com/kabudu/worth-weave/compare/v0.3.8...v0.3.9

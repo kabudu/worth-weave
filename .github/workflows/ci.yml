@@ -5,6 +5,8 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: '23 6 * * *'
 
 permissions:
   contents: read
@@ -15,6 +17,7 @@ concurrency:
 
 jobs:
   validate:
+    if: github.event_name != 'schedule'
     runs-on: macos-latest
     timeout-minutes: 35
     steps:
@@ -67,6 +70,22 @@ jobs:
       - name: Audit production JavaScript dependencies
         run: pnpm --dir frontend audit --prod
 
+      - name: Audit Rust dependencies
+        run: |
+          cargo install cargo-audit --version 0.22.1 --locked
+          ./scripts/audit-rust.sh
+
+  scheduled-rust-audit:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4be7066ada62dd38de10e7b70166bc74ed198c30 # stable
+        with:
+          toolchain: 1.97.0
       - name: Audit Rust dependencies
         run: |
           cargo install cargo-audit --version 0.22.1 --locked

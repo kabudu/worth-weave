@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.13] - 2026-12-06
+
+Worthweave 0.3.13 refreshes the macOS desktop runtime and frontend dependencies.
+
+### Changed
+
+- Update Tauri to 2.13 and the native file dialog plugin to 2.9, alongside their matching JavaScript packages.
+- Refresh frontend libraries and build tools, and update the Node setup action used by CI and macOS releases.
+
+### Security
+
+- Update the remaining development dependency on minimatch to 11.0.10 to address GHSA-3924-r96c-gp9w.
+
 ## [0.3.12] - 2026-12-01
 
 Worthweave 0.3.12 updates dependencies and fixes two advisories in Rust libraries used for URL and cookie handling.
@@ -228,7 +241,8 @@ Worthweave 0.3.1 makes portfolio results easier to scan and keeps dependency aud
 - Loopback-only local AI access, restrictive content security policy, and owner-only local storage.
 - Update archives signed by a dedicated key and verified against a public key embedded in the application.
 
-[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.12...HEAD
+[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.13...HEAD
+[0.3.13]: https://github.com/kabudu/worth-weave/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/kabudu/worth-weave/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/kabudu/worth-weave/compare/v0.3.9...v0.3.11
 [0.3.10]: https://github.com/kabudu/worth-weave/compare/v0.3.9...v0.3.10

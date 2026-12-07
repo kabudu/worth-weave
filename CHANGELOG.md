@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.14] - 2026-12-07
+
+Worthweave gives portfolio value and pricing coverage a clearer place on the Overview.
+
+### Changed
+
+- **Overview** shows valuation and gain or loss first, with a direct action when prices or exchange rates need attention.
+- **Setup** shows the next step as needed and keeps the AI composer in Insights.
+- **Navigation and holdings** use a slimmer desktop sidebar, four labelled destinations in narrow windows, and a single holdings toolbar with expandable investment details.
+
 ## [0.3.13] - 2026-12-06
 
 Worthweave 0.3.13 refreshes the macOS desktop runtime and frontend dependencies.
@@ -241,7 +251,8 @@ Worthweave 0.3.1 makes portfolio results easier to scan and keeps dependency aud
 - Loopback-only local AI access, restrictive content security policy, and owner-only local storage.
 - Update archives signed by a dedicated key and verified against a public key embedded in the application.
 
-[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.13...HEAD
+[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.14...HEAD
+[0.3.14]: https://github.com/kabudu/worth-weave/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/kabudu/worth-weave/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/kabudu/worth-weave/compare/v0.3.11...v0.3.12
 [0.3.11]: https://github.com/kabudu/worth-weave/compare/v0.3.9...v0.3.11

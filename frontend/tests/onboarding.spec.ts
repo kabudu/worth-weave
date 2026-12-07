@@ -44,7 +44,16 @@ test("completes accessible first-run onboarding", async ({ page }) => {
   await page.getByRole("button", { name: /continue/i }).click();
   await expect(page.getByRole("heading", { name: /clear answers/i })).toBeVisible();
   await page.getByRole("button", { name: /continue without ai/i }).click();
-  await expect(page.getByRole("heading", { name: /your wealth, in focus/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Import your broker history" })).toBeVisible();
+  await expect(page.getByText("Review your holdings", { exact: true })).toBeHidden();
+  await page.getByText("Setup checklist", { exact: true }).click();
+  await expect(page.getByText("Review your holdings", { exact: true })).toBeVisible();
+  await page.getByText("Setup checklist", { exact: true }).click();
+  if (process.env.WORTHWEAVE_QA_SCREENSHOTS) {
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: `${process.env.WORTHWEAVE_QA_SCREENSHOTS}/overview-desktop-setup.png` });
+  }
   if (process.env.CAPTURE_SCREENSHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: "../.dev/screenshots/dashboard.png", fullPage: true }); }
   const dashboardScan = await new AxeBuilder({ page }).analyze();
   expect(dashboardScan.violations).toEqual([]);

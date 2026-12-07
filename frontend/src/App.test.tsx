@@ -73,8 +73,11 @@ test("renders truthful empty portfolio state", async () => {
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByRole("heading", { name: /your wealth, in focus/i })).toBeInTheDocument();
-  expect(await screen.findByText("Awaiting data")).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
+  expect(await screen.findByText("No holdings to value yet")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Add your first account" })).toBeInTheDocument();
+  expect(screen.queryByLabelText("Your question")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Insights" }));
   expect(screen.getByRole("button", { name: /set up private ai in settings/i })).toBeEnabled();
   expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "list_holdings")).toBe(true);
   expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "list_accounts")).toBe(true);
@@ -102,7 +105,7 @@ test("shows branded progress while core portfolio data is still loading", async 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
 
-  expect(await screen.findByRole("heading", { name: /your wealth, in focus/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Portfolio" }));
   expect(screen.getByRole("status", { name: "Loading portfolio" })).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: /bringing your figures together/i })).toBeInTheDocument();
@@ -128,7 +131,7 @@ test("offers a read-only Trading 212 connection per local account", async () => 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
 
-  expect(await screen.findByRole("heading", { name: /your wealth, in focus/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   fireEvent.click(screen.getAllByRole("button", { name: /settings/i })[0]!);
   expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
   expect(screen.getAllByText("Trading 212 ISA").length).toBeGreaterThan(0);
@@ -149,7 +152,7 @@ test("offers an IBKR Flex connection per local IBKR account", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
 
-  expect(await screen.findByRole("heading", { name: /your wealth, in focus/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   fireEvent.click(screen.getAllByRole("button", { name: /settings/i })[0]!);
   expect(await screen.findByLabelText("Flex token")).toBeInTheDocument();
   expect(screen.getByLabelText("Activity Query ID")).toHaveAttribute("inputmode", "numeric");
@@ -174,7 +177,7 @@ test("presents private AI markdown as a structured results dialog", async () => 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
 
-  expect(await screen.findByRole("heading", { name: /your wealth, in focus/i })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Overview" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Insights" }));
   fireEvent.click(await screen.findByRole("button", { name: /ask worthweave/i }));
 

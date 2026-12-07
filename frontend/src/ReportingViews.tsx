@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { capturePortfolioSnapshot, getPortfolioPerformance, type Account, type ActivityEvent, type AllocationReport, type CurrencyOption, type Holding, type IncomeSummary, type PerformanceHistory, type PortfolioSnapshot, type ReconciliationItem, type TotalReturnAttribution, type ValuationSummary } from "./api";
+import { capturePortfolioSnapshot, getPortfolioPerformance, type Account, type ActivityEvent, type AllocationReport, type Holding, type IncomeSummary, type PerformanceHistory, type PortfolioSnapshot, type ReconciliationItem, type TotalReturnAttribution, type ValuationSummary } from "./api";
 import { gainLossTone } from "./gainLoss";
 import { portfolioWeight } from "./portfolioWeight";
-import { MarketDataDialog } from "./MarketDataDialog";
+import { valuationIssues } from "./valuationIssues";
 
 function money(value: string | null, currency: string | null, fractionDigits = 2) {
   if (!value || !currency) return "—";
@@ -26,13 +26,13 @@ type PortfolioProps = {
   attribution?: TotalReturnAttribution;
   allocation?: AllocationReport;
   snapshots: PortfolioSnapshot[];
-  currencies: CurrencyOption[];
+  onUpdateMarketData: () => void;
   reportingCurrency: string;
   reconciliation: ReconciliationItem[];
 };
 
-export function PortfolioView({ accounts, holdings, valuation, attribution, allocation, snapshots, currencies, reportingCurrency, reconciliation }: PortfolioProps) {
-  const [marketOpen, setMarketOpen] = useState(false);
+export function PortfolioView({ accounts, holdings, valuation, attribution, allocation, snapshots, reportingCurrency, reconciliation, onUpdateMarketData }: PortfolioProps) {
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [brokerFilter, setBrokerFilter] = useState<string>("all");
   const [accountFilter, setAccountFilter] = useState<string>("all");
   const [holdingSearch, setHoldingSearch] = useState("");
@@ -70,31 +70,150 @@ export function PortfolioView({ accounts, holdings, valuation, attribution, allo
   const historyChange = firstSnapshot && latestSnapshot
     ? Number(latestSnapshot.total_value) - Number(firstSnapshot.total_value)
     : null;
-  const visibleAccounts = accounts.filter((account) => brokerFilter === "all" || account.broker === brokerFilter);
+  const providers = (["trading_212", "ibkr", "robinhood"] as const)
+    .filter((broker) => holdings.some((holding) => holding.broker === broker));
+  const holdingAccounts = accounts.filter((account) => holdings.some((holding) => holding.account_id === account.id));
+  const visibleAccounts = holdingAccounts.filter((account) => brokerFilter === "all" || account.broker === brokerFilter);
+  const filterCount = Number(brokerFilter !== "all") + Number(accountFilter !== "all");
   const filteredHoldings = holdings.filter((holding) => {
     const haystack = `${holding.symbol ?? ""} ${holding.name ?? ""} ${holding.instrument_id} ${holding.account_name}`.toLowerCase();
     return (brokerFilter === "all" || holding.broker === brokerFilter)
       && (accountFilter === "all" || holding.account_id === accountFilter)
       && haystack.includes(holdingSearch.trim().toLowerCase());
   });
-  function chooseBroker(broker: string) { setBrokerFilter(broker); setAccountFilter("all"); }
-  return <section className="report-page">
-    <header className="report-title-row"><div><span className="section-kicker">Based on your imported history</span><h1>Your investments</h1><p>Current broker positions set quantities when they are available. Imported transactions provide cost and return history.</p></div><div className="valuation-total"><span>{valuation?.valuation_complete ? "Portfolio value" : "Valued so far"} · {reportingCurrency}</span><strong>{money(valuation?.total_value ?? null, reportingCurrency)}</strong>{valuation && !valuation.valuation_complete && <small>{valuation.valued_holding_count} holdings valued · {valuation.missing_price_count} prices · {valuation.missing_fx_count} exchange-rate pairs still needed</small>}<button type="button" onClick={() => setMarketOpen(true)}>Update market data</button></div></header>
-    {holdings.length > 0 && <><nav className="history-scopes" aria-label="Portfolio chart scope"><button type="button" className={historyScope === "all" ? "active" : ""} onClick={() => chooseBroker("all")}>Full portfolio</button>{(["trading_212", "ibkr", "robinhood"] as const).filter((broker) => holdings.some((holding) => holding.broker === broker)).map((broker) => <button type="button" key={broker} className={historyScope === `broker:${broker}` ? "active" : ""} onClick={() => chooseBroker(broker)}>{brokerName(broker)}</button>)}{accounts.filter((account) => holdings.some((holding) => holding.account_id === account.id)).map((account) => <button type="button" key={account.id} className={historyScope === `account:${account.id}` ? "active" : ""} onClick={() => { setBrokerFilter(account.broker); setAccountFilter(account.id); }}>{account.display_name}</button>)}</nav><PerformanceChart history={performance.data} range={historyRange} onRange={setHistoryRange} scopeLabel={accountFilter !== "all" ? accounts.find((account) => account.id === accountFilter)?.display_name ?? "Account" : brokerFilter !== "all" ? brokerName(brokerFilter as Account["broker"]) : "Full portfolio"} loading={performance.isPending} /><button type="button" className="history-save" disabled={!valuation?.valuation_complete || snapshotMutation.isPending} onClick={() => snapshotMutation.mutate()}>{snapshotMutation.isPending ? "Saving…" : "Save today’s complete value"}</button>{snapshotMutation.isError && <small className="form-error">{String(snapshotMutation.error)}</small>}</>}
+  function chooseBroker(broker: string) {
+    setBrokerFilter(broker);
+    setAccountFilter("all");
+  }
+
+  function chooseScope(scope: string) {
+    const account = holdingAccounts.find((holder) => `account:${holder.id}` === scope);
+    if (account) {
+      setBrokerFilter(account.broker);
+      setAccountFilter(account.id);
+    } else {
+      chooseBroker(scope.replace(/^broker:/, ""));
+    }
+  }
+
+  return <section className="report-page portfolio-page">
+    <header className="report-title-row">
+      <div><h1>Your investments</h1></div>
+      <div className="valuation-total">
+        <span>{valuation?.valuation_complete ? "Portfolio value" : "Valued so far"} · {reportingCurrency}</span>
+        <strong>{money(valuation?.total_value ?? null, reportingCurrency)}</strong>
+        {valuation && !valuation.valuation_complete && <small>{[`${valuation.valued_holding_count} of ${valuation.holdings.length} holdings valued`, ...valuationIssues(valuation)].join(" · ")}</small>}
+        <button type="button" onClick={onUpdateMarketData}>Update market data</button>
+      </div>
+    </header>
+
+    {holdings.length === 0 ? <EmptyState title="No investments to show yet" copy="Import your account history to see what you own." /> : (
+      <section className="holdings-section" aria-labelledby="holdings-title">
+        <div className="holdings-heading">
+          <h2 id="holdings-title">Holdings</h2>
+          <p role="status">{filteredHoldings.length === holdings.length ? holdings.length : `${filteredHoldings.length} of ${holdings.length}`} {holdings.length === 1 ? "holding" : "holdings"}</p>
+        </div>
+        <div className="holdings-toolbar">
+          <label className="portfolio-search">Search holdings
+            <input type="search" value={holdingSearch} onChange={(event) => setHoldingSearch(event.target.value)} placeholder="Symbol, company or ISIN" />
+          </label>
+          <button type="button" className="holdings-filter-toggle" aria-expanded={filtersOpen} aria-controls="holdings-filters" onClick={() => setFiltersOpen(!filtersOpen)}>
+            Filter{filterCount > 0 && ` (${filterCount})`}
+          </button>
+          <div className="holdings-filters" id="holdings-filters" data-open={filtersOpen}>
+            <label>Provider<select value={brokerFilter} onChange={(event) => chooseBroker(event.target.value)}>
+              <option value="all">All providers</option>
+              {providers.map((broker) => <option key={broker} value={broker}>{brokerName(broker)}</option>)}
+            </select></label>
+            <label>Account<select value={accountFilter} onChange={(event) => setAccountFilter(event.target.value)}>
+              <option value="all">All accounts</option>
+              {visibleAccounts.map((account) => <option key={account.id} value={account.id}>{account.display_name}</option>)}
+            </select></label>
+          </div>
+        </div>
+        {filteredHoldings.length === 0 ? <EmptyState title="No matching investments" copy="Try another provider, account, or search term." /> : (
+          <div className="report-table-wrap portfolio-content">
+            <table>
+              <thead><tr>
+                <th scope="col">Investment</th>
+                <th scope="col" className="number holding-weight" title="Equity position value as a share of the full portfolio">Portfolio %</th>
+                <th scope="col" className="number">Value ({reportingCurrency})</th>
+                <th scope="col" className="number">Gain / loss</th>
+              </tr></thead>
+              <tbody>{filteredHoldings.map((holding) => {
+                const key = `${holding.account_id}-${holding.instrument_id}-${holding.currency}`;
+                const item = valued.get(key);
+                return <HoldingRows key={key} holding={holding} item={item} reportingCurrency={reportingCurrency} weight={portfolioWeight(holding, item?.reporting_value, valuation)} />;
+              })}</tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    )}
+    {holdings.length > 0 && <>
+      <PerformanceChart
+        history={performance.data}
+        range={historyRange}
+        onRange={setHistoryRange}
+        loading={performance.isPending}
+        scopeControl={<label className="history-scope">Chart scope
+          <select value={historyScope} onChange={(event) => chooseScope(event.target.value)}>
+            <option value="all">Full portfolio</option>
+            {providers.map((broker) => <option key={broker} value={`broker:${broker}`}>{brokerName(broker)}</option>)}
+            {holdingAccounts.map((account) => <option key={account.id} value={`account:${account.id}`}>{account.display_name}</option>)}
+          </select>
+        </label>}
+        scopeLabel={accountFilter !== "all" ? accounts.find((account) => account.id === accountFilter)?.display_name ?? "Account" : brokerFilter !== "all" ? brokerName(brokerFilter as Account["broker"]) : "Full portfolio"}
+      />
+      <button type="button" className="history-save" disabled={!valuation?.valuation_complete || snapshotMutation.isPending} onClick={() => snapshotMutation.mutate()}>{snapshotMutation.isPending ? "Saving…" : "Save today’s complete value"}</button>
+      {snapshotMutation.isError && <small className="form-error">{String(snapshotMutation.error)}</small>}
+    </>}
     {attribution && <AttributionPanel report={attribution} />}
-    {holdings.length === 0 ? <EmptyState title="No investments to show yet" copy="Import your account history to see what you own." /> : <><section className="portfolio-browser" aria-label="Browse investments"><div className="portfolio-tabs" role="tablist" aria-label="Provider"><button role="tab" aria-selected={brokerFilter === "all"} onClick={() => chooseBroker("all")}>All providers <span>{holdings.length}</span></button>{(["trading_212", "ibkr", "robinhood"] as const).filter((broker) => holdings.some((holding) => holding.broker === broker)).map((broker) => <button key={broker} role="tab" aria-selected={brokerFilter === broker} onClick={() => chooseBroker(broker)}>{brokerName(broker)} <span>{holdings.filter((holding) => holding.broker === broker).length}</span></button>)}</div><div className="portfolio-subtabs"><button className={accountFilter === "all" ? "active" : ""} onClick={() => setAccountFilter("all")}>All accounts</button>{visibleAccounts.filter((account) => holdings.some((holding) => holding.account_id === account.id)).map((account) => <button className={accountFilter === account.id ? "active" : ""} key={account.id} onClick={() => setAccountFilter(account.id)}>{account.display_name}<small>{account.account_type.replaceAll("_", " ")}</small></button>)}</div><label className="portfolio-search"><span>Search holdings</span><input type="search" value={holdingSearch} onChange={(event) => setHoldingSearch(event.target.value)} placeholder="Symbol, company or ISIN" /></label><p>{filteredHoldings.length} of {holdings.length} holdings</p></section>{filteredHoldings.length === 0 ? <EmptyState title="No matching investments" copy="Try another provider, account, or search term." /> : <div className={`report-table-wrap portfolio-content ${accountFilter !== "all" ? "single-account" : ""}`}><table><thead><tr><th>Investment</th><th title="Equity position value as a share of the full portfolio">Portfolio %</th>{accountFilter === "all" && <th>Account</th>}<th>Quantity</th><th>Average cost</th><th>Amount invested</th><th>Current value</th><th>Value in {reportingCurrency}</th><th>Gain / loss</th></tr></thead><tbody>{filteredHoldings.map((holding) => {
-      const item = valued.get(`${holding.account_id}-${holding.instrument_id}-${holding.currency}`);
-      return <tr key={`${holding.account_id}-${holding.instrument_id}-${holding.currency}`}><td><strong>{holding.symbol ?? holding.instrument_id}</strong><small>{holding.name ?? `${brokerName(holding.broker)} · ${holding.instrument_id}`}{item?.price?.stale ? " · stale price" : ""}</small></td><td className="number">{portfolioWeight(holding, item?.reporting_value, valuation)}</td>{accountFilter === "all" && <td>{holding.account_name}</td>}<td className="number">{holding.quantity}</td><td className="number">{holding.cost_basis_complete ? money(holding.average_cost, holding.currency, 4) : <span className="basis-warning" title="The broker-reported quantity is known, but an acquisition cost could not be reconstructed from the imported records.">Cost basis unavailable</span>}</td><td className="number">{holding.cost_basis_complete ? money(holding.cost_basis, holding.currency) : "—"}</td><td className="number">{money(item?.market_value ?? null, item?.price?.currency ?? null)}</td><td className="number">{money(item?.reporting_value ?? null, reportingCurrency)}</td><td className={`number gain-loss ${gainLossTone(item?.gain_loss)}`}>{money(item?.gain_loss ?? null, reportingCurrency)}</td></tr>;
-    })}</tbody></table></div>}{allocation && <section className="allocation-grid"><AllocationCard title="By broker" slices={allocation.by_platform} currency={allocation.reporting_currency} /><AllocationCard title="By account" slices={allocation.by_account} currency={allocation.reporting_currency} /><AllocationCard title="By investment type" slices={allocation.by_asset_class} currency={allocation.reporting_currency} /><AllocationCard title="By sector" slices={allocation.by_sector} currency={allocation.reporting_currency} /><AllocationCard title="By country or region" slices={allocation.by_geography} currency={allocation.reporting_currency} /><AllocationCard title="By currency" slices={allocation.by_currency} currency={allocation.reporting_currency} /></section>}</>}
+    {holdings.length > 0 && allocation && <section className="allocation-grid"><AllocationCard title="By broker" slices={allocation.by_platform} currency={allocation.reporting_currency} /><AllocationCard title="By account" slices={allocation.by_account} currency={allocation.reporting_currency} /><AllocationCard title="By investment type" slices={allocation.by_asset_class} currency={allocation.reporting_currency} /><AllocationCard title="By sector" slices={allocation.by_sector} currency={allocation.reporting_currency} /><AllocationCard title="By country or region" slices={allocation.by_geography} currency={allocation.reporting_currency} /><AllocationCard title="By currency" slices={allocation.by_currency} currency={allocation.reporting_currency} /></section>}
     <ReconciliationPanel items={reconciliation} />
     {historyChange !== null && <p className="history-change">Change since {firstSnapshot?.captured_at.slice(0, 10)}: <strong>{money(String(historyChange), reportingCurrency)}</strong></p>}
-    <MarketDataDialog open={marketOpen} onClose={() => setMarketOpen(false)} holdings={holdings} currencies={currencies} reportingCurrency={reportingCurrency} />
   </section>;
+}
+
+function HoldingRows({ holding, item, reportingCurrency, weight }: {
+  holding: Holding;
+  item?: ValuationSummary["holdings"][number];
+  reportingCurrency: string;
+  weight: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
+  const symbol = holding.symbol ?? holding.instrument_id;
+  return <>
+    <tr>
+      <td>
+        <button type="button" className="holding-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
+          <span className="disclosure-arrow" aria-hidden="true">›</span>
+          <span><strong>{holding.name ?? symbol}</strong><small>{holding.name ? symbol : brokerName(holding.broker)}{item?.price?.stale ? " · stale price" : ""}</small></span>
+        </button>
+      </td>
+      <td className="number holding-weight">{weight}</td>
+      <td className="number holding-value">{money(item?.reporting_value ?? null, reportingCurrency)}</td>
+      <td className={`number gain-loss ${gainLossTone(item?.gain_loss)}`}>{money(item?.gain_loss ?? null, reportingCurrency)}</td>
+    </tr>
+    <tr id={detailsId} hidden={!expanded} className="holding-details">
+      <td colSpan={4}>
+        <dl>
+          <div><dt>Account</dt><dd>{holding.account_name}</dd></div>
+          <div><dt>Quantity</dt><dd>{holding.quantity}</dd></div>
+          <div><dt>Average cost</dt><dd>{holding.cost_basis_complete ? money(holding.average_cost, holding.currency, 4) : "Cost basis unavailable"}</dd></div>
+          <div><dt>Amount invested</dt><dd>{money(holding.cost_basis_complete ? holding.cost_basis : null, holding.currency)}</dd></div>
+          <div><dt>Current value ({item?.price?.currency ?? holding.currency})</dt><dd>{money(item?.market_value ?? null, item?.price?.currency ?? null)}</dd></div>
+          <div className="holding-weight-detail"><dt>Portfolio %</dt><dd>{weight}</dd></div>
+        </dl>
+      </td>
+    </tr>
+  </>;
 }
 
 const historyRanges = ["1D", "5D", "1M", "6M", "YTD", "1Y", "5Y", "All"];
 
-function PerformanceChart({ history, range, onRange, scopeLabel, loading }: { history?: PerformanceHistory; range: string; onRange: (range: string) => void; scopeLabel: string; loading: boolean }) {
+function PerformanceChart({ history, range, onRange, scopeLabel, scopeControl, loading }: { history?: PerformanceHistory; range: string; onRange: (range: string) => void; scopeLabel: string; scopeControl: ReactNode; loading: boolean }) {
   const end = history?.points.at(-1) ? new Date(`${history.points.at(-1)?.date}T12:00:00`) : new Date();
   const cutoff = new Date(end);
   if (range === "1D") cutoff.setDate(cutoff.getDate() - 1);
@@ -121,7 +240,7 @@ function PerformanceChart({ history, range, onRange, scopeLabel, loading }: { hi
   const change = first !== undefined && latest !== undefined ? latest - first : null;
   const changePercent = history?.coverage !== "partial" && change !== null && first && first > 0 ? change / first * 100 : null;
   const latestPoint = coordinates.at(-1);
-  return <section className="history-panel" aria-labelledby="portfolio-history-title"><div className="history-heading"><div><span className="section-kicker">Portfolio growth</span><h2 id="portfolio-history-title">{scopeLabel}</h2><p>{history?.coverage === "partial" ? "Partial history; some prices or currency conversions are unavailable." : history?.coverage === "market_reconstructed" ? "Reconstructed from imported activity and cached historical closing prices." : "Based on broker-reported historical position values."}</p></div><div><strong>{money(latest?.toString() ?? null, history?.reporting_currency ?? null)}</strong>{change !== null && <span className={change >= 0 ? "positive" : "negative"}>{change >= 0 ? "+" : ""}{money(change.toString(), history?.reporting_currency ?? null)}{changePercent !== null ? ` · ${changePercent >= 0 ? "+" : ""}${changePercent.toFixed(2)}%` : ""}</span>}</div></div><div className="history-ranges" role="group" aria-label="Chart period">{historyRanges.map((item) => <button type="button" className={range === item ? "active" : ""} aria-pressed={range === item} key={item} onClick={() => onRange(item)}>{item}</button>)}</div><div className="area-chart">{loading ? <div className="chart-loading" role="status"><span className="chart-loading-mark" aria-hidden="true"><i/><i/><i/></span><strong>Building {scopeLabel.toLowerCase()} history…</strong><small>Calculating locally from your imported records</small></div> : coordinates.length < 2 ? <p>Re-import broker files to backfill historical valuations. Worthweave will keep adding complete values automatically.</p> : <><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${scopeLabel} value history`}><defs><linearGradient id="portfolio-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3cad78" stopOpacity=".42"/><stop offset="1" stopColor="#3cad78" stopOpacity=".03"/></linearGradient></defs><path d={area} fill="url(#portfolio-area)"/><path d={line} fill="none" stroke="#21845f" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/></svg>{latestPoint && <span className="latest-point-marker" style={{left: `${latestPoint.x}%`, top: `${latestPoint.y}%`}} title={`${latestPoint.date}: ${money(latestPoint.value, history?.reporting_currency ?? null)}`}/>}</>}</div>{coordinates.length >= 2 && <div className="history-axis"><span>{coordinates.at(0)?.date}</span><span>{coordinates.at(-1)?.date}</span></div>}</section>;
+  return <section className="history-panel" aria-labelledby="portfolio-history-title"><div className="history-heading"><div><span className="section-kicker">Portfolio growth</span><h2 id="portfolio-history-title">{scopeLabel}</h2><p>{history?.coverage === "partial" ? "Partial history; some prices or currency conversions are unavailable." : history?.coverage === "market_reconstructed" ? "Reconstructed from imported activity and cached historical closing prices." : "Based on broker-reported historical position values."}</p></div><div><strong>{money(latest?.toString() ?? null, history?.reporting_currency ?? null)}</strong>{change !== null && <span className={change >= 0 ? "positive" : "negative"}>{change >= 0 ? "+" : ""}{money(change.toString(), history?.reporting_currency ?? null)}{changePercent !== null ? ` · ${changePercent >= 0 ? "+" : ""}${changePercent.toFixed(2)}%` : ""}</span>}</div></div><div className="history-controls">{scopeControl}<div className="history-ranges" role="group" aria-label="Chart period">{historyRanges.map((item) => <button type="button" className={range === item ? "active" : ""} aria-pressed={range === item} key={item} onClick={() => onRange(item)}>{item}</button>)}</div></div><div className="area-chart">{loading ? <div className="chart-loading" role="status"><span className="chart-loading-mark" aria-hidden="true"><i/><i/><i/></span><strong>Building {scopeLabel.toLowerCase()} history…</strong><small>Calculating locally from your imported records</small></div> : coordinates.length < 2 ? <p>Re-import broker files to backfill historical valuations. Worthweave will keep adding complete values automatically.</p> : <><svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={`${scopeLabel} value history`}><defs><linearGradient id="portfolio-area" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3cad78" stopOpacity=".42"/><stop offset="1" stopColor="#3cad78" stopOpacity=".03"/></linearGradient></defs><path d={area} fill="url(#portfolio-area)"/><path d={line} fill="none" stroke="#21845f" strokeWidth="1.7" vectorEffect="non-scaling-stroke"/></svg>{latestPoint && <span className="latest-point-marker" style={{left: `${latestPoint.x}%`, top: `${latestPoint.y}%`}} title={`${latestPoint.date}: ${money(latestPoint.value, history?.reporting_currency ?? null)}`}/>}</>}</div>{coordinates.length >= 2 && <div className="history-axis"><span>{coordinates.at(0)?.date}</span><span>{coordinates.at(-1)?.date}</span></div>}</section>;
 }
 
 function AttributionPanel({ report }: { report: TotalReturnAttribution }) {

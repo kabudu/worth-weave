@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { CSSProperties } from "react";
 import { useEffect, useRef, useState } from "react";
 
 import { capturePortfolioSnapshot, getAccounts, getActivity, getBrokerConnectionStatuses, getCurrencies, getHoldings, getIncomeSummary, getPortfolioAllocation, getPortfolioReconciliation, getPortfolioSnapshots, getPortfolioSummary, getPortfolioValuation, getSettings, getTotalReturnAttribution, refreshFxRates, refreshPortfolioHistory, syncBroker } from "./api";
@@ -12,11 +11,16 @@ import { InsightsCard } from "./InsightsCard";
 import { ActivityView, IncomeView, PortfolioView } from "./ReportingViews";
 import { UpdateBanner } from "./UpdateBanner";
 import { AboutDialog } from "./AboutDialog";
+import { MarketDataDialog } from "./MarketDataDialog";
+import { Overview } from "./Overview";
 
 const navItems = [
   ["Overview", "⌁"],
   ["Portfolio", "◈"],
   ["Activity", "↗"],
+] as const;
+
+const moreItems = [
   ["Income", "◇"],
   ["Insights", "✦"],
 ] as const;
@@ -44,24 +48,23 @@ function PortfolioLoading() {
   );
 }
 
-function StatusOrb({ accounts, imports, valuedCount, totalCount, missingPrices }: { accounts: number; imports: number; valuedCount: number; totalCount: number; missingPrices: number }) {
-  const progress = totalCount > 0 ? Math.round(valuedCount / totalCount * 100) : imports > 0 ? 18 : accounts > 0 ? 10 : 4;
-  const headline = totalCount > 0 ? `${valuedCount}/${totalCount}` : imports > 0 ? "Imported" : accounts > 0 ? "Ready" : "Start";
-  const label = totalCount > 0 ? "holdings valued" : imports > 0 ? "add market data" : accounts > 0 ? "import a file" : "add an account";
-  return (
-    <div className="status-orb" style={{ "--progress": `${progress * 3.6}deg` } as CSSProperties}>
-      <div>
-        <strong>{headline}</strong>
-        <span>{label}</span>
-        {totalCount > 0 && missingPrices > 0 && <small>{missingPrices} prices needed</small>}
-      </div>
-    </div>
-  );
-}
-
 export function App() {
   const queryClient = useQueryClient();
-  const [activeView, setActiveView] = useState("Overview");
+  const [activeView, setActiveView] = useState<(typeof navItems | typeof moreItems)[number][0]>("Overview");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [marketOpen, setMarketOpen] = useState(false);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const main = useRef<HTMLElement>(null);
+  function closeMore() {
+    if (moreOpen) moreButton.current?.focus();
+    setMoreOpen(false);
+  }
+  function openView(view: typeof activeView) {
+    setActiveView(view);
+    closeMore();
+    main.current?.scrollTo?.({ top: 0, behavior: "instant" });
+    if (window.scrollY) window.scrollTo({ top: 0, behavior: "instant" });
+  }
   const [importOpen, setImportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -162,13 +165,7 @@ export function App() {
     reconciliation,
     snapshots,
   ].some((query) => query.isPending);
-  const accountCount = summary.data?.account_count ?? 0;
-  const importCount = summary.data?.import_count ?? 0;
   const reportingCurrency = settings.data?.reporting_currency ?? "GBP";
-  const now = new Date();
-  const greeting = now.getHours() < 12 ? "Good morning" : now.getHours() < 18 ? "Good afternoon" : "Good evening";
-  const dateLabel = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(now);
-  const journeyStep = accountCount === 0 ? 1 : importCount === 0 ? 2 : 3;
 
   if (settings.isPending || currencies.isPending) {
     return <div className="startup-screen"><BrandMark /><span>Preparing your private portfolio…</span></div>;
@@ -181,105 +178,85 @@ export function App() {
   }
   if (!settings.data.ai_onboarding_complete) return <AiOnboarding />;
 
+  function navigationItem([label, icon]: (typeof navItems | typeof moreItems)[number]) {
+    return (
+      <button type="button" aria-current={activeView === label ? "page" : undefined} onClick={() => openView(label)} key={label}>
+        <span aria-hidden="true">{icon}</span>{label}
+      </button>
+    );
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <button className="brand" type="button" onClick={() => setActiveView("Overview")} aria-label="Worthweave home">
+        <button className="brand" type="button" onClick={() => openView("Overview")} aria-label="Worthweave home">
           <BrandMark />
           <span>worthweave</span>
         </button>
-        <nav aria-label="Primary navigation">
-          {navItems.map(([label, icon]) => (
-            <button className={activeView === label ? "active" : ""} type="button" onClick={() => setActiveView(label)} key={label}>
-              <span aria-hidden="true">{icon}</span>
-              {label}
-            </button>
-          ))}
-          <button type="button" onClick={() => setSettingsOpen(true)}><span aria-hidden="true">⚙</span>Settings</button>
-        </nav>
-        <div className="privacy-card">
-          <span className="privacy-pulse" />
-          <div>
-            <strong>Private by design</strong>
-            <span>Your data stays on this Mac</span>
+        <nav aria-label="Primary navigation" onKeyDown={(event) => {
+          if (event.key === "Escape") closeMore();
+        }}>
+          {navItems.map(navigationItem)}
+          <button
+            type="button"
+            className="mobile-more"
+            ref={moreButton}
+            aria-expanded={moreOpen}
+            aria-controls="more-destinations"
+            data-current={moreItems.some(([label]) => label === activeView)}
+            onClick={() => setMoreOpen(!moreOpen)}
+          ><span aria-hidden="true">⋯</span>More</button>
+          <div id="more-destinations" className="more-destinations" data-open={moreOpen}>
+            {moreItems.map(navigationItem)}
+            <button type="button" onClick={() => { closeMore(); setSettingsOpen(true); }}><span aria-hidden="true">⚙</span>Settings</button>
           </div>
-        </div>
-        <button className="profile-button" type="button" title="Open local profile settings" onClick={() => setSettingsOpen(true)}>
-          <span className="avatar" aria-hidden="true">W</span>
-          <span><strong>Local portfolio</strong><small>{reportingCurrency} · macOS</small></span>
-          <span aria-hidden="true">•••</span>
-        </button>
+        </nav>
       </aside>
 
-      <main id="top">
-        <header className="topbar">
-          <div className="eyebrow"><span /> Your portfolio stays on this Mac</div>
-          <div className="top-actions">
-            <button className="primary-button" type="button" onClick={() => setImportOpen(true)}><span>＋</span> Import data</button>
-          </div>
-        </header>
-
-        <UpdateBanner />
-
-        {activeView === "Portfolio" ? portfolioIsPreparing ? <PortfolioLoading /> : <PortfolioView accounts={accounts.data ?? []} holdings={holdings.data ?? []} reconciliation={reconciliation.data ?? []} valuation={valuation.data} attribution={attribution.data} allocation={allocation.data} snapshots={snapshots.data ?? []} currencies={currencies.data} reportingCurrency={reportingCurrency} /> : activeView === "Activity" ? <ActivityView events={activity.data ?? []} /> : activeView === "Income" ? <IncomeView income={income.data ?? []} /> : activeView === "Insights" ? <section className="report-page insights-page"><header><span className="section-kicker">Private AI</span><h1>Ask about your portfolio</h1><p>Get clear answers based on the figures already shown in Worthweave.</p></header><InsightsCard configured={Boolean(settings.data.ai_runtime && settings.data.ai_model && settings.data.ai_endpoint)} onOpenSettings={() => setSettingsOpen(true)} /></section> : <>
-        <section className="hero" aria-labelledby="welcome-title">
-          <div>
-            <p className="kicker">{dateLabel}</p>
-            <h1 id="welcome-title">{greeting}.<br /><em>Your wealth, in focus.</em></h1>
-            <p className="hero-copy">
-              One calm, trustworthy view across every investment account—calculated on this Mac and
-              explained in plain English.
-            </p>
-          </div>
-          <StatusOrb accounts={accountCount} imports={importCount} valuedCount={valuation.data?.valued_holding_count ?? 0} totalCount={valuation.data?.holdings.length ?? 0} missingPrices={valuation.data?.missing_price_count ?? 0} />
-        </section>
-
-        {summary.isError && (
-          <div className="service-alert" role="alert">
-            <span>!</span>
-            <div><strong>Portfolio data is unavailable</strong><p>{summary.error.message}</p></div>
+      <main id="top" ref={main}>
+        {activeView !== "Overview" && (
+          <div className="page-actions">
+            <button className="primary-button" type="button" onClick={() => setImportOpen(true)}><span aria-hidden="true">＋</span> Import data</button>
           </div>
         )}
+        <UpdateBanner />
 
-        <section className="metric-grid" aria-label="Portfolio readiness">
-          <article className="metric-card featured">
-            <div className="metric-heading"><span>{valuation.data?.valuation_complete ? "Total portfolio" : "Valued so far"}</span><span className="status-chip">{valuation.data?.valuation_complete ? "Valued" : valuation.data?.total_value ? "Partial" : importCount > 0 ? "Needs market data" : "Awaiting data"}</span></div>
-            <strong className="metric-value">{valuation.data?.total_value ? new Intl.NumberFormat(undefined, { style: "currency", currency: reportingCurrency }).format(Number(valuation.data.total_value)) : "—"}</strong>
-            <p>{valuation.data?.valuation_complete ? `${valuation.data.total_gain_loss ? `${new Intl.NumberFormat(undefined, { style: "currency", currency: reportingCurrency }).format(Number(valuation.data.total_gain_loss))} total gain/loss · ` : ""}${valuation.data.stale_price_count + valuation.data.stale_fx_count} prices or exchange rates need updating` : valuation.data?.total_value ? `${valuation.data.valued_holding_count} holdings valued · ${valuation.data.missing_price_count} still need prices` : fxRefresh.isPending ? "Refreshing reference exchange rates…" : "Add current prices to calculate your portfolio value."}</p>
-          </article>
-          <article className="metric-card">
-            <div className="metric-icon violet">◈</div>
-            <span>Accounts</span>
-            <strong className="metric-value small">{summary.isPending ? "…" : accountCount}</strong>
-            <p>{accountCount === 0 ? "Add each Invest and ISA account separately" : `${accountCount} account${accountCount === 1 ? "" : "s"} ready for imports`}</p>
-          </article>
-          <article className="metric-card">
-            <div className="metric-icon amber">↗</div>
-            <span>Files imported</span>
-            <strong className="metric-value small">{summary.isPending ? "…" : importCount}</strong>
-            <p>Broker files checked for duplicates and assigned to the right account</p>
-          </article>
-        </section>
+        {activeView === "Overview" && (
+          <Overview
+            summary={summary.data}
+            valuation={valuation.data}
+            error={summary.error ?? valuation.error}
+            reportingCurrency={reportingCurrency}
+            onImport={() => setImportOpen(true)}
+            onUpdatePrices={() => setMarketOpen(true)}
+            onOpenPortfolio={() => openView("Portfolio")}
+          />
+        )}
+        {activeView === "Portfolio" && (portfolioIsPreparing ? <PortfolioLoading /> : (
+          <PortfolioView
+            accounts={accounts.data ?? []}
+            holdings={holdings.data ?? []}
+            reconciliation={reconciliation.data ?? []}
+            valuation={valuation.data}
+            attribution={attribution.data}
+            allocation={allocation.data}
+            snapshots={snapshots.data ?? []}
+            reportingCurrency={reportingCurrency}
+            onUpdateMarketData={() => setMarketOpen(true)}
+          />
+        ))}
+        {activeView === "Activity" && <ActivityView events={activity.data ?? []} />}
+        {activeView === "Income" && <IncomeView income={income.data ?? []} />}
+        {activeView === "Insights" && (
+          <section className="report-page insights-page">
+            <header><span className="section-kicker">Private AI</span><h1>Ask about your portfolio</h1><p>Get clear answers based on the figures already shown in Worthweave.</p></header>
+            <InsightsCard configured={Boolean(settings.data.ai_runtime && settings.data.ai_model && settings.data.ai_endpoint)} onOpenSettings={() => setSettingsOpen(true)} />
+          </section>
+        )}
 
-        <section className="content-grid">
-          <article className="journey-card" id="portfolio">
-            <div className="section-heading">
-              <div><span className="section-kicker">Get started</span><h2>Build your complete picture</h2></div>
-              <span className="step-count">0{journeyStep} / 03</span>
-            </div>
-            <div className="journey-steps">
-              <div className={`journey-step ${journeyStep === 1 ? "current" : "complete"}`}><span>{journeyStep > 1 ? "✓" : "1"}</span><div><strong>Create your accounts</strong><p>Keep Invest and ISA histories safely separated.</p></div>{journeyStep === 1 ? <button type="button" onClick={() => setImportOpen(true)}>Begin <span>→</span></button> : <small>Done</small>}</div>
-              <div className={`journey-step ${journeyStep === 2 ? "current" : journeyStep > 2 ? "complete" : ""}`}><span>{journeyStep > 2 ? "✓" : "2"}</span><div><strong>Import broker history</strong><p>Drop in CSV files now and add later periods anytime.</p></div>{journeyStep === 2 ? <button type="button" onClick={() => setImportOpen(true)}>Import <span>→</span></button> : <small>{journeyStep > 2 ? "Done" : "Next"}</small>}</div>
-              <div className={`journey-step ${journeyStep === 3 ? "current" : ""}`}><span>3</span><div><strong>Check and explore</strong><p>Compare your holdings and see how your investments are doing.</p></div>{journeyStep === 3 ? <button type="button" onClick={() => setActiveView("Portfolio")}>Explore <span>→</span></button> : <small>Then</small>}</div>
-            </div>
-          </article>
-
-          <InsightsCard configured={Boolean(settings.data.ai_runtime && settings.data.ai_model && settings.data.ai_endpoint)} onOpenSettings={() => setSettingsOpen(true)} />
-        </section>
-        </>}
-
-        <footer><span>Worthweave · Your data stays here</span><span>Figures calculated by Worthweave <i /> {settings.data.ai_runtime ? "Private AI ready" : "Private AI optional"}</span></footer>
+        <footer className="app-privacy">Your data stays on this Mac</footer>
         <ImportDialog open={importOpen} onClose={() => setImportOpen(false)} />
+        <MarketDataDialog open={marketOpen} onClose={() => setMarketOpen(false)} holdings={holdings.data ?? []} currencies={currencies.data} reportingCurrency={reportingCurrency} />
         <SettingsDialog accounts={accounts.data ?? []} currencies={currencies.data} currentCurrency={reportingCurrency} aiRuntime={settings.data.ai_runtime} aiModel={settings.data.ai_model} open={settingsOpen} onClose={() => setSettingsOpen(false)} />
         <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       </main>

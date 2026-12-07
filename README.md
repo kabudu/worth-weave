@@ -26,7 +26,7 @@ Financial results come from deterministic Rust code using exact decimal represen
 
 ## Preview
 
-The screenshots below use Worthweave's isolated showcase profile and entirely fictional portfolio data.
+The screenshots below show the earlier layout using Worthweave's isolated showcase profile and entirely fictional portfolio data.
 
 ### Overview
 
@@ -62,7 +62,7 @@ Onboarding keeps setup short and reversible:
 1. Choose the reporting currency used for consolidated totals and performance.
 2. Select providers and account types to track so every account and tax wrapper remains separate.
 3. Accept or skip the local AI recommendation generated for the Mac's hardware.
-4. Import broker CSV exports; Worthweave checks file hashes and transaction identifiers to prevent duplicates.
+4. Select **Import data** on Overview to import broker CSV exports. Worthweave checks file hashes and transaction identifiers to prevent duplicates.
 
 Trading 212 Invest and Stocks and Shares ISA accounts can instead be connected in **Settings → Broker connections**. Create a separate Trading 212 API key for each account with account, portfolio and history read permissions, then enter its key and secret. Worthweave validates the connection directly with Trading 212 and stores the credentials in macOS Keychain. It never requests order or trading permissions.
 
@@ -70,7 +70,7 @@ The first sync imports Trading 212's official history export and current positio
 
 IBKR accounts can also be connected in **Settings → Broker connections** using an IBKR Flex Web Service token and the numeric ID of a CSV Activity Flex Query. Configure one account per query and include the sections listed in [the import guide](docs/data-imports.md#ibkr-flex-web-service-synchronisation). Worthweave stores the token and query ID in macOS Keychain, polls IBKR's asynchronous report service, and rejects reports that contain no account or more than one account.
 
-Prices and investment categories are configured after import, when Worthweave knows which holdings require them. Worthweave refreshes official ECB reference exchange rates automatically and keeps manual rates available as overrides. All preferences can be revisited in Settings.
+Overview shows how many holdings have been valued and offers **Update prices** when market data needs attention. Investment categories and manual prices are also available under **Update market data** in Portfolio. Worthweave refreshes official ECB reference exchange rates automatically and keeps manual rates available as overrides.
 
 ## Privacy and financial integrity
 

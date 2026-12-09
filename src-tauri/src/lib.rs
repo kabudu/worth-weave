@@ -424,20 +424,21 @@ fn export_portfolio_json(path: String, state: State<'_, AppState>) -> Result<()>
 }
 
 #[tauri::command]
-fn import_broker_file(
+async fn import_broker_file(
     account_id: String,
     file_path: String,
     confirmed_account_type: String,
-    state: State<'_, AppState>,
+    app: AppHandle,
 ) -> Result<ImportResult> {
-    with_connection(&state, |connection| {
-        imports::import_csv(
+    with_connection_blocking(app, move |connection| {
+        imports::import_file(
             connection,
             &account_id,
             std::path::Path::new(&file_path),
             &confirmed_account_type,
         )
     })
+    .await
 }
 
 #[tauri::command]
@@ -842,7 +843,7 @@ mod tests {
              Dividend,2026-03-01 10:00:00,GB00TEST0001,TEST,D1,,5.00,GBP\n",
         )
         .expect("write export");
-        imports::import_csv(
+        imports::import_file(
             &mut connection,
             &account.id,
             &export,
@@ -988,7 +989,7 @@ mod tests {
              U1,GBP,2026-07-10,3,10,30,25,Summary,TEST,Example,GB00TEST0001,123,STK\n",
         )
         .expect("write export");
-        imports::import_csv(&mut connection, &account.id, &export, "invest").expect("import");
+        imports::import_file(&mut connection, &account.id, &export, "invest").expect("import");
 
         let holdings = projections::holdings(&connection).expect("holdings");
         assert_eq!(holdings.len(), 1);
@@ -1028,7 +1029,7 @@ mod tests {
              Market buy,2025-04-01 10:00:00,US00NOPRICE1,NOPR,B2,2,20.00,GBP\n",
         )
         .expect("write export");
-        imports::import_csv(
+        imports::import_file(
             &mut connection,
             &account.id,
             &export,
@@ -1098,7 +1099,7 @@ mod tests {
             &export,
             "Action,Time,ISIN,Ticker,ID,No. of shares,Total,Currency (Total)\nMarket sell,2024-02-21 19:36:16,US54948X1090,LUCD,S1,1.56989332,1.54,GBP\nLimit sell,2024-12-16 20:58:38,US54948X1090,LUCD,S2,11,6.97,GBP\n",
         ).expect("write export");
-        imports::import_csv(
+        imports::import_file(
             &mut connection,
             &account.id,
             &export,
@@ -1133,7 +1134,7 @@ mod tests {
              Market sell,2026-02-01 10:00:00,GB00TEST0001,TEST,S1,4,60.00,GBP\n",
         )
         .expect("write export");
-        imports::import_csv(&mut connection, &account.id, &export, "invest").expect("import");
+        imports::import_file(&mut connection, &account.id, &export, "invest").expect("import");
 
         assert!(
             projections::holdings(&connection)

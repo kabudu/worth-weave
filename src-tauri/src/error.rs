@@ -16,9 +16,13 @@ pub enum WorthweaveError {
     ImportTooLarge,
     #[error("import contains too many rows")]
     ImportRowLimit,
-    #[error("only CSV imports are accepted")]
+    #[error(
+        "this account accepts CSV exports or Robinhood UK monthly PDFs, depending on the broker and region"
+    )]
     UnsupportedFile,
-    #[error("Robinhood imports require a supported US CSV or UK statement export format")]
+    #[error("Robinhood UK statement is invalid: {0}")]
+    Pdf(String),
+    #[error("This broker or account type does not support file import")]
     UnsupportedBrokerImport,
     #[error("invalid account details: {0}")]
     InvalidAccount(String),

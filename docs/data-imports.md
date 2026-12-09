@@ -5,7 +5,15 @@
 - Trading 212 transaction-history CSV exports with schema variations observed from 2020–2026.
 - IBKR multi-section Activity Flex Query CSV exports produced by the Worthweave query configuration.
 
-Robinhood is supported in the account model with region-specific legal wrappers: UK individual brokerage and Stocks & Shares ISA; US individual brokerage, JTWROS joint investing, Traditional IRA, Roth IRA, and UTMA custodial accounts. Robinhood US documents downloadable account-activity CSV reports but does not publish a stable column contract, while Robinhood UK currently documents monthly PDF statements. Robinhood imports remain disabled until representative anonymised exports can be validated with fixtures. The native boundary returns an explicit unsupported-format error rather than attempting another broker's parser.
+- Robinhood UK monthly PDF statements for individual brokerage and Stocks and Shares ISA accounts.
+
+### Robinhood UK monthly statements
+
+Download the monthly PDF in **Reports and statements**, then select the matching UK individual brokerage or Stocks and Shares ISA account in **Import data**. Worthweave checks the statement's account type and reads the selectable text locally on macOS. [Robinhood UK statement instructions](https://robinhood.com/gb/en/support/articles/reports-and-statements/)
+
+- The importer checks the reported securities and activity totals, records month-end positions and available prices, and keeps reported opening and closing cash balances by currency. The import confirmation shows the latest statement's closing figures. Cash balances stay separate from invested portfolio value. Closing positions alone do not provide purchase cost basis.
+- Supported activity includes standard USD stock buys and sells, USD cash dividends and interest from Account Activity. Sweep interest repeated in the supplemental sweep table is imported once. Files with unrecognised activity, unsettled trades or FX movements are rejected before saving.
+- Keep each real account in its own Worthweave account. Statements show a masked account number, so check the selected account when you have multiple accounts of the same type. Reimporting the same file does not duplicate transactions. A different file covering an already imported period is rejected.
 
 ## Current positions and repair imports
 

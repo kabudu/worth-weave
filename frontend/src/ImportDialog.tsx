@@ -18,8 +18,18 @@ type ImportDialogProps = {
   onClose: () => void;
 };
 
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function fileName(path: string) {
+  return path.split(/[\\/]/).at(-1) ?? path;
+}
+
 export function ImportDialog({ open, onClose }: ImportDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const importFormRef = useRef<HTMLFormElement>(null);
+  const feedbackRef = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
   const accounts = useQuery({ queryKey: ["accounts"], queryFn: ({ signal }) => getAccounts(signal), enabled: open });
   const [selectedId, setSelectedId] = useState("");
@@ -28,6 +38,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   const [accountType, setAccountType] = useState<AccountType>("stocks_and_shares_isa");
   const [displayName, setDisplayName] = useState("Trading 212 ISA");
   const [filePaths, setFilePaths] = useState<string[]>([]);
+  const [pickerError, setPickerError] = useState("");
   const [result, setResult] = useState<ImportResult | null>(null);
 
   useEffect(() => {
@@ -38,29 +49,45 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   }, [open]);
 
   const effectiveSelectedId = selectedId || accounts.data?.[0]?.id || "";
+  const selectedAccount = accounts.data?.find((account) => account.id === effectiveSelectedId);
+  const robinhoodUs = selectedAccount?.broker === "robinhood" && selectedAccount.jurisdiction === "US";
+  const robinhoodUk = selectedAccount?.broker === "robinhood" && selectedAccount.jurisdiction === "GB";
+  const fileType = robinhoodUk ? "PDF" : "CSV";
+  const importAvailable = Boolean(selectedAccount) && !robinhoodUs;
 
   const createMutation = useMutation({
     mutationFn: createAccount,
     onSuccess: async (account) => {
       await queryClient.invalidateQueries({ queryKey: ["accounts"] });
       await queryClient.invalidateQueries({ queryKey: ["portfolio-summary"] });
-      setSelectedId(account.id);
+      selectAccount(account.id);
+      if (window.matchMedia?.("(max-width: 640px)").matches) {
+        importFormRef.current?.scrollIntoView({ block: "start" });
+      }
     },
   });
   const importMutation = useMutation({
     mutationFn: async ({ account, sources }: { account: Account; sources: string[] }) => {
       const results: ImportResult[] = [];
-      for (const source of sources) results.push(await importBrokerFile(account, source));
+      for (const source of sources) {
+        try {
+          results.push(await importBrokerFile(account, source));
+        } catch (error) {
+          const completed = results.length ? `${results.length} of ${sources.length} files processed. ` : "";
+          throw new Error(`${completed}${fileName(source)}: ${errorMessage(error)}`, { cause: error });
+        }
+      }
+      const latest = results.reduce((current, item) => item.coverage_end >= current.coverage_end ? item : current);
       return {
-        ...results.at(-1)!,
+        ...latest,
         coverage_start: results.map((item) => item.coverage_start).sort()[0]!,
         coverage_end: results.map((item) => item.coverage_end).sort().at(-1)!,
         events_added: results.reduce((total, item) => total + item.events_added, 0),
-        warnings: results.flatMap((item) => item.warnings),
+        warnings: [...new Set(results.flatMap((item) => item.warnings))],
       };
     },
-    onSuccess: async (nextResult) => {
-      setResult(nextResult);
+    onSuccess: setResult,
+    onSettled: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["portfolio-summary"] }),
         queryClient.invalidateQueries({ queryKey: ["holdings"] }),
@@ -70,9 +97,23 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         queryClient.invalidateQueries({ queryKey: ["allocation"] }),
         queryClient.invalidateQueries({ queryKey: ["reconciliation"] }),
         queryClient.invalidateQueries({ queryKey: ["total-return"] }),
+        queryClient.invalidateQueries({ queryKey: ["performance"] }),
       ]);
     },
   });
+
+  const busy = createMutation.isPending || importMutation.isPending;
+  const importFeedback = pickerError || (importMutation.isError ? importMutation.error.message : "");
+  useEffect(() => {
+    if (importFeedback) feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [importFeedback]);
+
+  function selectAccount(accountId: string) {
+    setSelectedId(accountId);
+    setFilePaths([]);
+    setPickerError("");
+    importMutation.reset();
+  }
 
   function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,27 +122,36 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
 
   function handleImport(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const account = accounts.data?.find((candidate) => candidate.id === effectiveSelectedId);
-    if (account && account.broker !== "robinhood" && filePaths.length > 0) importMutation.mutate({ account, sources: filePaths });
+    if (selectedAccount && importAvailable && filePaths.length > 0 && !importMutation.isPending) {
+      importMutation.mutate({ account: selectedAccount, sources: filePaths });
+    }
   }
 
   async function chooseFile() {
-    const selected = await openFileDialog({
-      multiple: true,
-      directory: false,
-      filters: [{ name: "Broker CSV export", extensions: ["csv"] }],
-    });
-    if (selected) setFilePaths(Array.isArray(selected) ? selected : [selected]);
+    setPickerError("");
+    try {
+      const selected = await openFileDialog({
+        multiple: true,
+        directory: false,
+        filters: [robinhoodUk ? { name: "Robinhood UK statement", extensions: ["pdf"] } : { name: "Broker CSV export", extensions: ["csv"] }],
+      });
+      if (selected && dialogRef.current?.open) {
+        setFilePaths(Array.isArray(selected) ? selected : [selected]);
+        importMutation.reset();
+      }
+    } catch (error) {
+      if (dialogRef.current?.open) setPickerError(errorMessage(error));
+    }
   }
 
   function close() {
     setResult(null);
+    setFilePaths([]);
+    setPickerError("");
     importMutation.reset();
     createMutation.reset();
     onClose();
   }
-  const selectedAccount = accounts.data?.find((candidate) => candidate.id === effectiveSelectedId);
-  const importSupported = selectedAccount?.broker !== "robinhood";
   const accountTypeOptions: Array<{ value: AccountType; label: string }> = broker === "robinhood"
     ? jurisdiction === "GB"
       ? [{ value: "individual_brokerage", label: "Individual brokerage" }, { value: "stocks_and_shares_isa", label: "Stocks & Shares ISA" }]
@@ -138,18 +188,28 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   }
 
   return (
-    <dialog ref={dialogRef} className="import-dialog" onClose={close}>
+    <dialog ref={dialogRef} className="import-dialog" aria-labelledby="import-dialog-title" onClose={close} onCancel={(event) => {
+      if (busy) event.preventDefault();
+    }}>
       <div className="dialog-topline">
-        <div><span className="section-kicker">Your files stay on this Mac</span><h2>Import account history</h2></div>
-        <button type="button" className="dialog-close" onClick={close} aria-label="Close import dialog">×</button>
+        <div><span className="section-kicker">Your files stay on this Mac</span><h2 id="import-dialog-title">Import account history</h2></div>
+        <button type="button" className="dialog-close" onClick={close} disabled={busy} aria-label="Close import dialog">×</button>
       </div>
 
       {result ? (
         <section className="import-success" aria-live="polite">
-          <span>✓</span>
-          <h3>{result.events_added === 0 ? "Import checked" : "Import complete"}</h3>
-          <p>{result.events_added === 0 ? "No duplicate transactions were added. Existing investment links and broker market data were refreshed." : `${result.events_added.toLocaleString()} transactions and cash events added.`}</p>
+          <span aria-hidden="true">✓</span>
+          <h3>{result.statement ? "Statement processed" : result.events_added === 0 ? "Import checked" : "Import complete"}</h3>
+          <p>{result.events_added === 0 ? "No new transactions were added." : `Added ${result.events_added.toLocaleString()} activity ${result.events_added === 1 ? "record" : "records"}.`}</p>
           <dl><div><dt>First date</dt><dd>{result.coverage_start}</dd></div><div><dt>Last date</dt><dd>{result.coverage_end}</dd></div></dl>
+          {result.statement && (
+            <dl className="statement-closing" aria-label="Closing figures from the latest statement">
+              <div><dt>Closing positions</dt><dd>{result.statement.positions}</dd></div>
+              {result.statement.closing_cash.map(({ label, currency, amount }) => (
+                <div key={label}><dt>{label}</dt><dd>{new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(amount))}</dd></div>
+              ))}
+            </dl>
+          )}
           {result.warnings.map((warning) => <small key={warning}>{warning}</small>)}
           <button className="primary-button" type="button" onClick={close}>Done</button>
         </section>
@@ -163,18 +223,18 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
             {broker === "robinhood" && <label>Region<select value={jurisdiction} onChange={(event) => changeJurisdiction(event.target.value as Account["jurisdiction"])}><option value="GB">United Kingdom</option><option value="US">United States</option></select></label>}
             <label>Account type<select value={accountType} onChange={(event) => changeAccountType(event.target.value as AccountType)}>{accountTypeOptions.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
             <label>Account name<input value={displayName} maxLength={160} required onChange={(event) => setDisplayName(event.target.value)} /></label>
-            <button type="submit" className="secondary-button" disabled={createMutation.isPending || !displayName.trim()}>{createMutation.isPending ? "Creating…" : "Create account"}</button>
-            {createMutation.isError && <small className="form-error" role="alert">{createMutation.error.message}</small>}
+            <button type="submit" className="secondary-button" disabled={busy || !displayName.trim()}>{createMutation.isPending ? "Creating…" : "Create account"}</button>
+            {createMutation.isError && <small className="form-error" role="alert">{errorMessage(createMutation.error)}</small>}
           </form>
 
-          <form onSubmit={handleImport}>
+          <form ref={importFormRef} onSubmit={handleImport}>
             <div className="form-number">2</div>
-            <h3>Choose an exported CSV file</h3>
-            <p>Worthweave checks the file on this Mac and will not import the same file twice.</p>
-            <label>Import into<select value={effectiveSelectedId} required onChange={(event) => setSelectedId(event.target.value)}><option value="" disabled>Select an account</option>{accounts.data?.map((account) => <option value={account.id} key={account.id}>{account.display_name}</option>)}</select></label>
-            <button className="file-drop" type="button" disabled={!importSupported} onClick={chooseFile}><span>{importSupported ? filePaths.length > 1 ? `${filePaths.length} CSV files selected` : filePaths.length === 1 ? filePaths[0]!.split(/[\\/]/).at(-1) : "Choose CSV files" : "Robinhood import is not ready yet"}</span><small>{importSupported ? "Select one or several exports · up to 50 MB each" : "We need to test sample Robinhood export files first"}</small></button>
-            <button type="submit" className="primary-button" disabled={!effectiveSelectedId || filePaths.length === 0 || !importSupported || importMutation.isPending}>{importMutation.isPending ? `Checking ${filePaths.length} file${filePaths.length === 1 ? "" : "s"}…` : `Import ${filePaths.length > 1 ? `${filePaths.length} files` : "file"}`}</button>
-            {importMutation.isError && <small className="form-error" role="alert">{importMutation.error.message}</small>}
+            <h3>{robinhoodUk ? "Choose a monthly PDF statement" : "Choose an exported CSV file"}</h3>
+            <p>{robinhoodUk ? "In Robinhood, open Reports and statements and download the monthly statement for this account." : robinhoodUs ? "US Robinhood activity import is currently unavailable." : "Worthweave checks the file on this Mac and will not import the same file twice."}</p>
+            <label>Import into<select value={effectiveSelectedId} required disabled={busy} onChange={(event) => selectAccount(event.target.value)}><option value="" disabled>Select an account</option>{accounts.data?.map((account) => <option value={account.id} key={account.id}>{account.display_name}</option>)}</select></label>
+            <button className="file-drop" type="button" disabled={busy || !importAvailable} onClick={chooseFile}><span>{filePaths.length > 1 ? `${filePaths.length} ${fileType} files selected` : filePaths[0] ? fileName(filePaths[0]) : `Choose ${fileType} files`}</span><small>Select one or several exports · up to 50 MB each</small></button>
+            <button type="submit" className="primary-button" disabled={!importAvailable || filePaths.length === 0 || busy}>{importMutation.isPending ? `Checking ${filePaths.length} file${filePaths.length === 1 ? "" : "s"}…` : `Import ${filePaths.length > 1 ? `${filePaths.length} files` : "file"}`}</button>
+            {importFeedback && <small ref={feedbackRef} className="form-error import-error" role="alert">{importFeedback}</small>}
           </form>
         </div>
       )}

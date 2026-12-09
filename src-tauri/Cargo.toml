@@ -1,6 +1,6 @@
 [package]
 name = "worthweave"
-version = "0.3.14"
+version = "0.3.15"
 description = "Private local-first investment portfolio"
 authors = ["Worthweave contributors"]
 edition = "2024"
@@ -30,7 +30,7 @@ reqwest = { version = "0.13.4", default-features = false, features = ["json", "s
 quick-xml = "0.42.0"
 rust_decimal = { version = "1.42.1", features = ["serde-with-str"] }
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.150"
+serde_json = "1.0.157"
 sha2 = "0.11.0"
 tauri = { version = "2.11.5", features = [] }
 tauri-plugin-dialog = "2.7.1"
@@ -40,6 +40,11 @@ tokio = { version = "1.52.3", features = ["time"] }
 uuid = { version = "1.23.4", features = ["v4", "serde"] }
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-process = "2.3.1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSString"] }
+objc2-pdf-kit = { version = "0.3.2", default-features = false, features = ["std", "PDFDocument", "PDFPage", "PDFSelection", "objc2-core-foundation"] }
 
 # Xcode 27's strip leaves release procedural-macro dylibs that rustc 1.97
 # cannot load (E0463), breaking local release builds on macOS 27. Build

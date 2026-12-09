@@ -19,7 +19,10 @@ pub fn activity(connection: &Connection, limit: u32) -> Result<Vec<ActivityEvent
     let limit = limit.clamp(1, 500);
     let mut statement = connection.prepare(
         "SELECT e.id, e.account_id, a.display_name, a.broker, e.event_type, e.occurred_at,
-                e.description, e.amount_coefficient, e.amount_scale, e.currency,
+                e.description,
+                CASE WHEN e.source_id LIKE 'robinhood-uk:%' THEN e.native_amount_coefficient ELSE e.amount_coefficient END,
+                CASE WHEN e.source_id LIKE 'robinhood-uk:%' THEN e.native_amount_scale ELSE e.amount_scale END,
+                e.currency,
                 e.quantity_coefficient, e.quantity_scale, e.instrument_id, i.symbol, i.name
          FROM events e JOIN accounts a ON a.id = e.account_id
          LEFT JOIN instruments i ON i.id = e.instrument_id

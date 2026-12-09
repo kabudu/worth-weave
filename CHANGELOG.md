@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.15] - 2026-12-09
+
+Worthweave imports Robinhood UK monthly statements for individual brokerage and Stocks and Shares ISA accounts.
+
+### Added
+
+- **Robinhood UK PDF import** records closing positions, cash balances, and supported account activity. The app checks the account type, reconciles statement totals, and skips duplicate activity on re-import.
+
+### Security
+
+- Update the JSON parser to address three RustSec advisories.
+
 ## [0.3.14] - 2026-12-07
 
 Worthweave gives portfolio value and pricing coverage a clearer place on the Overview.
@@ -251,7 +263,8 @@ Worthweave 0.3.1 makes portfolio results easier to scan and keeps dependency aud
 - Loopback-only local AI access, restrictive content security policy, and owner-only local storage.
 - Update archives signed by a dedicated key and verified against a public key embedded in the application.
 
-[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.14...HEAD
+[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.15...HEAD
+[0.3.15]: https://github.com/kabudu/worth-weave/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/kabudu/worth-weave/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/kabudu/worth-weave/compare/v0.3.12...v0.3.13
 [0.3.12]: https://github.com/kabudu/worth-weave/compare/v0.3.11...v0.3.12

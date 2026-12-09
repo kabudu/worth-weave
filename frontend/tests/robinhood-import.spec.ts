@@ -86,6 +86,7 @@ for (const { width, height } of [{ width: 960, height: 760 }, { width: 390, heig
     await dialog.getByRole("button", { name: "Import file" }).click();
     await expect(dialog.getByRole("heading", { name: "Statement processed" })).toBeVisible();
     await expect(dialog.getByText("USD Cash Balance")).toBeVisible();
+    await expect(dialog.getByText("Added 1 activity record.")).toBeVisible();
     await capture("uk-brokerage-pdf-complete");
     await auditDialog();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

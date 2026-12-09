@@ -200,7 +200,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         <section className="import-success" aria-live="polite">
           <span aria-hidden="true">✓</span>
           <h3>{result.statement ? "Statement processed" : result.events_added === 0 ? "Import checked" : "Import complete"}</h3>
-          <p>{result.events_added === 0 ? "No new transactions were added." : `${result.events_added.toLocaleString()} transactions and cash events added.`}</p>
+          <p>{result.events_added === 0 ? "No new transactions were added." : `Added ${result.events_added.toLocaleString()} activity ${result.events_added === 1 ? "record" : "records"}.`}</p>
           <dl><div><dt>First date</dt><dd>{result.coverage_start}</dd></div><div><dt>Last date</dt><dd>{result.coverage_end}</dd></div></dl>
           {result.statement && (
             <dl className="statement-closing" aria-label="Closing figures from the latest statement">

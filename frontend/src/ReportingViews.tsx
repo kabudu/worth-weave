@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { capturePortfolioSnapshot, getPortfolioPerformance, type Account, type ActivityEvent, type AllocationReport, type Holding, type IncomeSummary, type PerformanceHistory, type PortfolioSnapshot, type ReconciliationItem, type TotalReturnAttribution, type ValuationSummary } from "./api";
 import { gainLossTone } from "./gainLoss";
 import { portfolioWeight } from "./portfolioWeight";
-import { valuationIssues } from "./valuationIssues";
+import { valuationCoverage, valuationIssues } from "./valuationIssues";
 
 function money(value: string | null, currency: string | null, fractionDigits = 2) {
   if (!value || !currency) return "—";
@@ -102,7 +102,7 @@ export function PortfolioView({ accounts, holdings, valuation, attribution, allo
       <div className="valuation-total">
         <span>{valuation?.valuation_complete ? "Portfolio value" : "Valued so far"} · {reportingCurrency}</span>
         <strong>{money(valuation?.total_value ?? null, reportingCurrency)}</strong>
-        {valuation && !valuation.valuation_complete && <small>{[`${valuation.valued_holding_count} of ${valuation.holdings.length} holdings valued`, ...valuationIssues(valuation)].join(" · ")}</small>}
+        {valuation && !valuation.valuation_complete && <small>{[valuationCoverage(valuation), ...valuationIssues(valuation)].join(" · ")}</small>}
         <button type="button" onClick={onUpdateMarketData}>Update market data</button>
       </div>
     </header>
@@ -189,7 +189,7 @@ function HoldingRows({ holding, item, reportingCurrency, weight }: {
       <td>
         <button type="button" className="holding-toggle" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>
           <span className="disclosure-arrow" aria-hidden="true">›</span>
-          <span><strong>{holding.name ?? symbol}</strong><small>{holding.name ? symbol : brokerName(holding.broker)}{item?.price?.stale ? " · stale price" : ""}</small></span>
+          <span><strong>{holding.name ?? symbol}</strong><small>{holding.asset_class === "Option" ? "Option contract" : holding.name ? symbol : brokerName(holding.broker)}{item?.price?.stale ? " · stale price" : ""}</small></span>
         </button>
       </td>
       <td className="number holding-weight">{weight}</td>
@@ -200,7 +200,7 @@ function HoldingRows({ holding, item, reportingCurrency, weight }: {
       <td colSpan={4}>
         <dl>
           <div><dt>Account</dt><dd>{holding.account_name}</dd></div>
-          <div><dt>Quantity</dt><dd>{holding.quantity}</dd></div>
+          <div><dt>{holding.asset_class === "Option" ? "Contracts" : "Quantity"}</dt><dd>{holding.quantity}</dd></div>
           <div><dt>Average cost</dt><dd>{holding.cost_basis_complete ? money(holding.average_cost, holding.currency, 4) : "Cost basis unavailable"}</dd></div>
           <div><dt>Amount invested</dt><dd>{money(holding.cost_basis_complete ? holding.cost_basis : null, holding.currency)}</dd></div>
           <div><dt>Current value ({item?.price?.currency ?? holding.currency})</dt><dd>{money(item?.market_value ?? null, item?.price?.currency ?? null)}</dd></div>

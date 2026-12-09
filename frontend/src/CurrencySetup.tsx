@@ -5,6 +5,7 @@ import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plug
 
 import { completeInitialSetup, connectIbkrFlex, connectTrading212, createEncryptedBackup, disconnectBroker, exportPortfolioJson, getBrokerConnectionStatuses, restoreEncryptedBackup, syncBroker, updateSettings, type Account, type CurrencyOption, type InitialAccount } from "./api";
 import { AiSettingsPanel } from "./AiSetup";
+import { RobinhoodConnections } from "./RobinhoodConnections";
 
 type CurrencyFormProps = {
   currencies: CurrencyOption[];
@@ -100,7 +101,7 @@ export function Onboarding({ currencies }: { currencies: CurrencyOption[] }) {
           <label htmlFor="reporting-currency">Main currency</label>
           <div className="currency-select-wrap"><span aria-hidden="true">{selectedCurrency?.symbol ?? "¤"}</span><select id="reporting-currency" value={currency} onChange={(event) => setCurrency(event.target.value)}>{currencies.map((option) => <option value={option.code} key={option.code}>{option.code} — {option.name}</option>)}</select></div>
           <p className="field-help">Your overall value and performance use this currency. Imported amounts keep their original currencies.</p>
-          <fieldset className="account-picker"><legend>Brokers and accounts <small>Optional</small></legend><p>Choose the accounts you use. Worthweave always keeps each account’s activity separate.</p><div className="broker-grid">{brokerGroups.map((group) => <fieldset className="broker-card" key={group.id}><legend>{group.name}</legend><div className="account-options">{group.accounts.map((account) => <label key={account.id} className={`account-option ${selectedAccounts.has(account.id) ? "selected" : ""}`}><input type="checkbox" aria-label={`${group.name} ${account.label}`} checked={selectedAccounts.has(account.id)} onChange={() => toggleAccount(account.id)} /><span><strong>{account.label}</strong><small>{account.detail}</small></span><i aria-hidden="true">✓</i></label>)}</div></fieldset>)}<fieldset className="broker-card robinhood-card"><legend>Robinhood</legend><label className="broker-region">Where is your account?<select aria-label="Robinhood account region" value={robinhoodRegion} onChange={(event) => setRobinhoodRegion(event.target.value as "GB" | "US")}><option value="GB">UK</option><option value="US">US</option></select></label><div className="account-options robinhood-account-options">{robinhoodAccounts.map((account) => <label key={account.id} className={`account-option ${selectedAccounts.has(account.id) ? "selected" : ""}`}><input type="checkbox" aria-label={`Robinhood ${account.jurisdiction} ${account.label}`} checked={selectedAccounts.has(account.id)} onChange={() => toggleAccount(account.id)} /><span><strong>{account.label}</strong><small>{account.detail}</small></span><i aria-hidden="true">✓</i></label>)}</div><p className="broker-import-note">Robinhood imports will be available after we have tested sample UK and US export files.</p></fieldset></div></fieldset>
+          <fieldset className="account-picker"><legend>Brokers and accounts <small>Optional</small></legend><p>Choose the accounts you use. Worthweave always keeps each account’s activity separate.</p><div className="broker-grid">{brokerGroups.map((group) => <fieldset className="broker-card" key={group.id}><legend>{group.name}</legend><div className="account-options">{group.accounts.map((account) => <label key={account.id} className={`account-option ${selectedAccounts.has(account.id) ? "selected" : ""}`}><input type="checkbox" aria-label={`${group.name} ${account.label}`} checked={selectedAccounts.has(account.id)} onChange={() => toggleAccount(account.id)} /><span><strong>{account.label}</strong><small>{account.detail}</small></span><i aria-hidden="true">✓</i></label>)}</div></fieldset>)}<fieldset className="broker-card robinhood-card"><legend>Robinhood</legend><label className="broker-region">Where is your account?<select aria-label="Robinhood account region" value={robinhoodRegion} onChange={(event) => setRobinhoodRegion(event.target.value as "GB" | "US")}><option value="GB">UK</option><option value="US">US</option></select></label><div className="account-options robinhood-account-options">{robinhoodAccounts.map((account) => <label key={account.id} className={`account-option ${selectedAccounts.has(account.id) ? "selected" : ""}`}><input type="checkbox" aria-label={`Robinhood ${account.jurisdiction} ${account.label}`} checked={selectedAccounts.has(account.id)} onChange={() => toggleAccount(account.id)} /><span><strong>{account.label}</strong><small>{account.detail}</small></span><i aria-hidden="true">✓</i></label>)}</div><p className="broker-import-note">{robinhoodRegion === "US" ? "Import a Robinhood Account activity CSV after setup." : "Import a Robinhood UK monthly PDF statement after setup."}</p></fieldset></div></fieldset>
           <button className="primary-button currency-submit" type="submit" disabled={setup.isPending}>{setup.isPending ? "Preparing your portfolio…" : "Continue"} <span>→</span></button>
           {setup.isError && <small className="form-error" role="alert">{String(setup.error)}</small>}
         </form>
@@ -134,9 +135,9 @@ export function SettingsDialog({ accounts, currencies, currentCurrency, open, on
   }, [open]);
 
   return (
-    <dialog className="settings-dialog" ref={dialogRef} onClose={onClose}>
+    <dialog className="settings-dialog" aria-labelledby="settings-title" ref={dialogRef} onClose={onClose}>
       <div className="dialog-topline">
-        <div><span className="section-kicker">Preferences</span><h2>Settings</h2></div>
+        <div><span className="section-kicker">Preferences</span><h2 id="settings-title">Settings</h2></div>
         <button type="button" className="dialog-close" onClick={onClose} aria-label="Close settings">×</button>
       </div>
       <section className="settings-content">
@@ -144,6 +145,7 @@ export function SettingsDialog({ accounts, currencies, currentCurrency, open, on
         <CurrencyForm currencies={currencies} initialCurrency={currentCurrency} onSaved={onClose} submitLabel="Save changes" />
       </section>
       {open && <BrokerConnectionsPanel accounts={accounts} />}
+      {open && <RobinhoodConnections accounts={accounts} />}
       {open && <AiSettingsPanel runtime={aiRuntime} model={aiModel} />}
       <BackupPanel />
     </dialog>

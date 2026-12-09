@@ -19,7 +19,10 @@ pub fn activity(connection: &Connection, limit: u32) -> Result<Vec<ActivityEvent
     let limit = limit.clamp(1, 500);
     let mut statement = connection.prepare(
         "SELECT e.id, e.account_id, a.display_name, a.broker, e.event_type, e.occurred_at,
-                e.description, e.amount_coefficient, e.amount_scale, e.currency,
+                e.description,
+                CASE WHEN e.source_id LIKE 'robinhood-us:%' OR e.source_id LIKE 'robinhood-uk:%' THEN e.native_amount_coefficient ELSE e.amount_coefficient END,
+                CASE WHEN e.source_id LIKE 'robinhood-us:%' OR e.source_id LIKE 'robinhood-uk:%' THEN e.native_amount_scale ELSE e.amount_scale END,
+                e.currency,
                 e.quantity_coefficient, e.quantity_scale, e.instrument_id, i.symbol, i.name
          FROM events e JOIN accounts a ON a.id = e.account_id
          LEFT JOIN instruments i ON i.id = e.instrument_id
@@ -155,7 +158,7 @@ fn ledger_holdings(connection: &Connection) -> Result<Vec<Holding>> {
          FROM events e JOIN accounts a ON a.id = e.account_id
          LEFT JOIN instruments i ON i.id=e.instrument_id
          WHERE e.instrument_id IS NOT NULL AND (
-             e.event_type IN ('buy', 'sell', 'transfer', 'corporate_action')
+             e.event_type IN ('buy', 'sell', 'transfer', 'corporate_action', 'option_short_open', 'option_short_close', 'option_expire', 'option_exercise', 'option_assignment')
              OR (e.event_type='other' AND (lower(e.description) LIKE '%split%' OR lower(e.description) LIKE '%cusip/isin change%'))
          )
          ORDER BY e.occurred_at,
@@ -269,6 +272,24 @@ fn ledger_holdings(connection: &Connection) -> Result<Vec<Holding>> {
         } else if event_type == "buy" {
             position.quantity += quantity;
             position.cost_basis += amount;
+        } else if event_type == "option_short_open" {
+            position.quantity -= quantity;
+            position.cost_basis -= amount;
+        } else if matches!(
+            event_type.as_str(),
+            "option_short_close" | "option_expire" | "option_exercise" | "option_assignment"
+        ) {
+            let open = position.quantity.abs();
+            if open < quantity {
+                position.basis_complete = false;
+            } else if !open.is_zero() {
+                position.cost_basis -= (position.cost_basis / open) * quantity;
+                if position.quantity < Decimal::ZERO {
+                    position.quantity += quantity;
+                } else {
+                    position.quantity -= quantity;
+                }
+            }
         } else {
             if quantity > position.quantity {
                 if position.broker == "trading_212" {

@@ -5,7 +5,32 @@
 - Trading 212 transaction-history CSV exports with schema variations observed from 2020–2026.
 - IBKR multi-section Activity Flex Query CSV exports produced by the Worthweave query configuration.
 
-Robinhood is supported in the account model with region-specific legal wrappers: UK individual brokerage and Stocks & Shares ISA; US individual brokerage, JTWROS joint investing, Traditional IRA, Roth IRA, and UTMA custodial accounts. Robinhood US documents downloadable account-activity CSV reports but does not publish a stable column contract, while Robinhood UK currently documents monthly PDF statements. Robinhood imports remain disabled until representative anonymised exports can be validated with fixtures. The native boundary returns an explicit unsupported-format error rather than attempting another broker's parser.
+- Robinhood US Account activity CSV reports with the nine-column activity format.
+
+### Robinhood US Account activity reports
+
+In Robinhood, open **Account → Reports and statements → Reports → Generate new report**. Select the account and export its full activity history as CSV. In Worthweave, choose **Import data** and select the matching US account. The report does not carry an account identifier, so check the destination each time. [Robinhood US export instructions](https://robinhood.com/us/en/support/articles/finding-your-reports-and-statements/)
+
+- This format supports stock and ETF purchases and sales, cash dividends and reinvestment purchases, interest, ACH transfers, supported fees and dividend withholding in USD. The importer preserves fractional shares and the signed cash amount.
+- Options: import long and short opens, closes and expiries. For physical exercises or assignments, include the option and share delivery in the same export. Worthweave matches one 100-share delivery per contract at the strike and moves the premium into the share transaction. Adjusted contracts, cash settlement and missing or ambiguous legs are rejected. Enter any manual option quote as the value of one contract.
+- Forward and reverse splits need an explicit ratio in the file. Worthweave preserves total cost basis and adjusts share quantity before same-day trades. Split rows with accompanying cash, conflicting ratios, and unsupported corporate actions are rejected.
+- Reports omit execution IDs, position snapshots and current quotes. Overlapping exports are deduplicated by row and occurrence count. Import earlier purchases and option opening trades first. The importer rejects a sale beyond acquired shares or a date-only buy and sell of the same instrument where trade order cannot be established.
+### Robinhood UK monthly statements
+
+Download the monthly PDF in **Reports and statements**, then select the matching UK individual brokerage or Stocks and Shares ISA account in **Import data**. Worthweave checks the statement's account type and reads the selectable text locally on macOS. [Robinhood UK statement instructions](https://robinhood.com/gb/en/support/articles/reports-and-statements/)
+
+- The importer checks the reported securities and activity totals, records month-end positions and available prices, and keeps reported opening and closing cash balances by currency. The import confirmation shows the latest statement's closing figures. Cash balances stay separate from invested portfolio value. Closing positions alone do not provide purchase cost basis.
+- Supported activity includes standard USD stock buys and sells, USD cash dividends and interest from Account Activity. Sweep interest repeated in the supplemental sweep table is imported once. Files with unrecognised activity, unsettled trades or FX movements are rejected before saving.
+- Keep each real account in its own Worthweave account. Statements show a masked account number, so check the selected account when you have multiple accounts of the same type. Reimporting the same file does not duplicate transactions. A different file covering an already imported period is rejected.
+
+### Robinhood sync through SnapTrade
+
+Connect Robinhood as **read-only** in the SnapTrade Personal dashboard and create a Personal API key. In Worthweave, open **Settings → Robinhood positions**, enter the client ID and consumer key, and select the matching brokerage account. Credentials stay in macOS Keychain. Worthweave sends signed read requests to SnapTrade and never asks for your Robinhood password. [SnapTrade Personal key setup](https://docs.snaptrade.com/docs/personal-api-key)
+
+- **Refresh positions** updates supported stock, ETF and standard option positions, available quotes and basis, and broker-reported cash and account value. Worthweave displays the provider's position timestamp. SnapTrade may return cached data depending on the connection and plan.
+- **Sync activity** imports supported stock and ETF trades and cash events from completed SnapTrade history when each record has a stable ID. Use one activity source per account to avoid duplicate events. Position refresh works with either source on dates without an existing statement snapshot.
+- SnapTrade lists US and UK brokerage support. UK ISAs are excluded, and activity omits Robinhood stock rewards and bonuses. [SnapTrade coverage for Robinhood](https://support.snaptrade.com/Robinhood-7ecfeaa69a1c83eeab62815b026582aa)
+- Disconnecting removes the local keychain credentials. Saved snapshots and activity stay in Worthweave.
 
 ## Current positions and repair imports
 

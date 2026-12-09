@@ -1,5 +1,10 @@
 import type { ValuationSummary } from "./api";
 
+export function valuationCoverage(valuation: ValuationSummary) {
+  const total = valuation.holdings.length;
+  return `${valuation.valued_holding_count} of ${total} ${total === 1 ? "holding" : "holdings"} valued`;
+}
+
 export function valuationIssues(valuation?: ValuationSummary) {
   if (!valuation) return [];
   const problems = [

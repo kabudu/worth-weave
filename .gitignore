@@ -1,5 +1,6 @@
 # Local development data, including private broker exports.
 .dev/
+.codex-attachments/
 
 # Local runtimes, caches, databases, and generated artifacts.
 .cache/

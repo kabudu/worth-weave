@@ -1,6 +1,6 @@
 import type { PortfolioSummary, ValuationSummary } from "./api";
 import { gainLossTone } from "./gainLoss";
-import { valuationIssues } from "./valuationIssues";
+import { valuationCoverage, valuationIssues } from "./valuationIssues";
 
 type Props = {
   summary?: PortfolioSummary;
@@ -41,7 +41,7 @@ export function Overview({ summary, valuation, error, reportingCurrency, onImpor
         {gainLoss !== null && <p className="overview-gain"><strong className={`gain-loss ${gainLossTone(gainLoss)}`}>{signedCurrency.format(Number(gainLoss))}</strong> Total gain / loss</p>}
         {!error && (
           <p className="overview-status" role="status">
-            {!valuation ? "Calculating portfolio value…" : totalHoldings > 0 ? `${valuation.valued_holding_count} of ${totalHoldings} holdings valued` : "No holdings to value yet"}
+            {!valuation ? "Calculating portfolio value…" : totalHoldings > 0 ? valuationCoverage(valuation) : "No holdings to value yet"}
           </p>
         )}
         {priceIssues.length > 0 && (

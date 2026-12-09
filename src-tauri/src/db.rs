@@ -382,7 +382,8 @@ pub fn open(path: &Path) -> Result<Connection> {
            (6, 'region_aware_broker_accounts'),
            (7, 'generic_corporate_action_metadata'),
            (8, 'broker_api_connections'),
-           (9, 'broker_sync_cooldowns');
+           (9, 'broker_sync_cooldowns'),
+           (10, 'robinhood_uk_statements');
          CREATE TABLE IF NOT EXISTS broker_connections (
            account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
            provider TEXT NOT NULL,
@@ -393,7 +394,15 @@ pub fn open(path: &Path) -> Result<Connection> {
            last_error TEXT,
            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
          );
-         PRAGMA user_version = 9;",
+         CREATE TABLE IF NOT EXISTS robinhood_sync_balances (
+           account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+           balances TEXT NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS robinhood_uk_statement_cash (
+           import_batch_id TEXT PRIMARY KEY NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
+           balances TEXT NOT NULL
+         );
+         PRAGMA user_version = 10;",
     )?;
     let has_retry_after = {
         let mut statement = connection.prepare("PRAGMA table_info(broker_connections)")?;
@@ -427,7 +436,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     Ok(connection)
 }
 
-pub const SCHEMA_VERSION: i64 = 9;
+pub const SCHEMA_VERSION: i64 = 10;
 
 #[cfg(test)]
 pub fn schema_version(connection: &Connection) -> Result<i64> {
@@ -635,12 +644,12 @@ pub fn update_settings(
 pub fn account_identity(
     connection: &Connection,
     account_id: &str,
-) -> Result<Option<(String, String)>> {
+) -> Result<Option<(String, String, String)>> {
     connection
         .query_row(
-            "SELECT broker, account_type FROM accounts WHERE id = ?1",
+            "SELECT broker, account_type, jurisdiction FROM accounts WHERE id = ?1",
             [account_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()
         .map_err(Into::into)

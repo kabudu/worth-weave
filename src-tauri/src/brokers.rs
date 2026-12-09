@@ -1079,7 +1079,7 @@ pub fn save_sync(
             .tempfile()?;
         file.write_all(&csv)?;
         file.flush()?;
-        let result = imports::import_csv(
+        let result = imports::import_file(
             connection,
             &plan.account_id,
             file.path(),
@@ -1128,7 +1128,7 @@ pub fn save_sync(
         .map_err(|error| WorthweaveError::Csv(error.to_string()))?
         .is_some();
     let (batch_id, coverage_start, coverage_end, events_added) = if has_rows {
-        let result = imports::import_csv(
+        let result = imports::import_file(
             connection,
             &plan.account_id,
             file.path(),

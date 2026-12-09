@@ -25,3 +25,10 @@ Worthweave v1 is complete when a macOS user can onboard, import supported broker
 - Missing prices, FX rates, or history produce an explicit unavailable or partial state—not an estimate.
 - Changing reporting currency recomputes views and never rewrites events.
 - LLM output is explanatory and cannot become ledger truth.
+
+
+## Robinhood integration validation
+
+- Validate US options and split imports against redacted real exports. Include a forward and reverse split, option opens and closes, expiries, and both legs of an exercise and assignment. Reconcile quantities, cash, and cost basis independently.
+- Validate read-only SnapTrade against a consenting user's linked account. Check provider account mapping, balances, price and cost units, cached timestamps, activity pagination and revocation. Fixture tests run without credentials.
+- Extend UK PDF import after validating statements with populated FX and pending settlement tables. Verify transaction identity across month boundaries and reconcile GBP and USD movements independently before enabling those rows.

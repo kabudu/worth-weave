@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Import US Robinhood stock, ETF and cash activity, explicit-ratio splits and standard option activity with matched exercise and assignment deliveries.
+- Import Robinhood UK monthly PDF statements for individual brokerage and Stocks and Shares ISA accounts, with closing positions, cash balances and supported activity.
+- Connect read-only Robinhood accounts through SnapTrade Personal to refresh supported positions, balances and stock and ETF transaction history.
+
+### Security
+
+- Update the JSON parser to address three RustSec advisories.
+
 ## [0.3.14] - 2026-12-07
 
 Worthweave gives portfolio value and pricing coverage a clearer place on the Overview.

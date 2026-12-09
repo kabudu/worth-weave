@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
+import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
 
 import { App } from "./App";
 
@@ -10,6 +11,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
   isTauri: () => false,
 }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 
 const currencies = [
   { code: "GBP", name: "British pound", symbol: "£" },
@@ -92,6 +94,73 @@ test("renders truthful empty portfolio state", async () => {
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("list_accounts"));
   expect(screen.getByRole("heading", { name: /import account history/i })).toBeInTheDocument();
   expect(screen.getByText(/never need to share your broker password/i)).toBeInTheDocument();
+});
+
+test("imports a Robinhood activity report into the selected US account only", async () => {
+  mockNativeCommands(true);
+  vi.mocked(openFileDialog).mockResolvedValue(["/tmp/activity.csv"]);
+  const nativeImplementation = vi.mocked(invoke).getMockImplementation();
+  const uk = { id: crypto.randomUUID(), broker: "robinhood", jurisdiction: "GB", account_type: "individual_brokerage", display_name: "Robinhood UK", base_currency: "GBP" };
+  const us = { ...uk, id: crypto.randomUUID(), jurisdiction: "US", account_type: "roth_ira", display_name: "Robinhood Roth IRA", base_currency: "USD" };
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === "list_accounts") return Promise.resolve([uk, us]);
+    if (command === "import_broker_file") return Promise.resolve({
+      batch_id: crypto.randomUUID(), coverage_start: "2026-01-02", coverage_end: "2026-01-06", events_added: 2, warnings: [],
+    });
+    return nativeImplementation!(command, args);
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("button", { name: /import data/i }));
+  expect(await screen.findByRole("button", { name: /choose pdf files/i })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText("Import into"), { target: { value: us.id } });
+  fireEvent.click(screen.getByRole("button", { name: /choose csv files/i }));
+  await screen.findByRole("button", { name: /activity\.csv/i });
+  fireEvent.click(screen.getByRole("button", { name: "Import file" }));
+
+  expect(await screen.findByRole("heading", { name: "Import complete" })).toBeInTheDocument();
+  expect(invoke).toHaveBeenCalledWith("import_broker_file", {
+    accountId: us.id, filePath: "/tmp/activity.csv", confirmedAccountType: "roth_ira",
+  });
+});
+
+test("links a read-only Robinhood account and syncs its activity from Settings", async () => {
+  mockNativeCommands(true);
+  const fallback = vi.mocked(invoke).getMockImplementation()!;
+  const id = "00000000-0000-4000-8000-000000000011";
+  const externalId = "00000000-0000-4000-8000-000000000012";
+  const status = {
+    connected: false, as_of: null as string | null, balances: {
+      cash: [{ currency: "USD", amount: "20" }], net_value: { currency: "USD", amount: "125" },
+    },
+  };
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "list_accounts") return [{ id, broker: "robinhood", jurisdiction: "US", account_type: "individual_brokerage", display_name: "Robinhood Individual", base_currency: "USD" }];
+    if (command === "robinhood_positions_status") return status;
+    if (command === "discover_robinhood_accounts") return [{ id: externalId, label: "Robinhood Individual · ****1234" }];
+    if (command === "connect_robinhood_positions") {
+      status.connected = true;
+      status.as_of = "2026-12-01T12:00:00Z";
+      return status;
+    }
+    if (command === "sync_robinhood_activity") return { events_added: 2 };
+    return fallback(command, args);
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+  fireEvent.change(await screen.findByLabelText("SnapTrade client ID"), { target: { value: "test-id" } });
+  fireEvent.change(screen.getByLabelText("SnapTrade consumer key"), { target: { value: "test-key" } });
+  fireEvent.click(screen.getByRole("button", { name: "Find Robinhood accounts" }));
+  fireEvent.change(await screen.findByLabelText("SnapTrade account"), { target: { value: externalId } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect and sync positions" }));
+  expect(await screen.findByRole("button", { name: "Refresh positions" })).toBeVisible();
+  expect(screen.getByText("$125.00")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Sync activity" }));
+  expect(await screen.findByText("2 new activity records saved.")).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith("sync_robinhood_activity", { accountId: id });
 });
 
 test("shows branded progress while core portfolio data is still loading", async () => {

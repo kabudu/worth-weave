@@ -1133,6 +1133,7 @@ struct AttributionPosition {
     cost_basis: Decimal,
     reporting_cost_basis: Decimal,
     complete: bool,
+    short: bool,
 }
 
 #[derive(Default)]
@@ -1222,9 +1223,10 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
     let mut statement = connection.prepare(
         "SELECT account_id, instrument_id, event_type, amount_coefficient, amount_scale,
                 currency, quantity_coefficient, quantity_scale, occurred_at,
-                native_amount_coefficient, native_amount_scale, native_currency,
-                broker_fx_coefficient, broker_fx_scale
-         FROM events ORDER BY occurred_at, id",
+                CASE WHEN source_id LIKE 'robinhood-us:%' THEN amount_coefficient ELSE native_amount_coefficient END,
+                CASE WHEN source_id LIKE 'robinhood-us:%' THEN amount_scale ELSE native_amount_scale END,
+                native_currency, broker_fx_coefficient, broker_fx_scale, description
+         FROM events ORDER BY occurred_at, CASE WHEN event_type='split' THEN 0 ELSE 1 END, id",
     )?;
     let mut rows = statement.query([])?;
     let mut positions: BTreeMap<(String, String, String), AttributionPosition> = BTreeMap::new();
@@ -1265,7 +1267,36 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
         {
             foreign_activity = true;
         }
-        if matches!(event_type.as_str(), "buy" | "sell") {
+        if event_type == "split" {
+            let account_id: String = row.get(0)?;
+            let instrument: Option<String> = row.get(1)?;
+            let description: String = row.get(14)?;
+            if let (Some(instrument), Some((numerator, denominator))) = (
+                instrument,
+                crate::imports::robinhood::split_ratio(&description),
+            ) {
+                for ((owner, id, _), position) in &mut positions {
+                    if owner == &account_id && id == &instrument {
+                        position.quantity = (position.quantity * Decimal::from(numerator)
+                            / Decimal::from(denominator))
+                        .round_dp(8);
+                    }
+                }
+            } else {
+                realized_complete = false;
+            }
+            continue;
+        }
+        if matches!(
+            event_type.as_str(),
+            "buy"
+                | "sell"
+                | "option_short_open"
+                | "option_short_close"
+                | "option_expire"
+                | "option_exercise"
+                | "option_assignment"
+        ) {
             let instrument_id: Option<String> = row.get(1)?;
             let mut native_amount = from_optional_parts(row.get(9)?, row.get(10)?)?;
             let mut native_currency: Option<String> = row.get(11)?;
@@ -1289,7 +1320,7 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
             let (Some(instrument_id), Some(currency), Some(amount), Some(quantity)) = (
                 instrument_id,
                 native_currency.or(currency),
-                native_amount.or(amount),
+                native_amount.map(|value| value.abs()).or(amount),
                 from_optional_parts(row.get(6)?, row.get(7)?)?.map(|value| value.abs()),
             ) else {
                 realized_complete = false;
@@ -1306,7 +1337,8 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
                     complete: true,
                     ..Default::default()
                 });
-            if event_type == "buy" {
+            if matches!(event_type.as_str(), "buy" | "option_short_open") {
+                position.short = event_type == "option_short_open";
                 position.quantity += quantity;
                 position.cost_basis += amount;
                 if let Some(rate) =
@@ -1327,10 +1359,15 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
                 let disposed_basis = position.cost_basis / position.quantity * quantity;
                 let disposed_reporting_basis =
                     position.reporting_cost_basis / position.quantity * quantity;
+                let gain = if position.short {
+                    disposed_basis - amount
+                } else {
+                    amount - disposed_basis
+                };
                 if !add_converted_on(
                     &historical_fx,
                     &mut realized,
-                    amount - disposed_basis,
+                    gain,
                     &currency,
                     &reporting_currency,
                     &occurred_at,
@@ -1345,7 +1382,8 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
                         &reporting_currency,
                         &occurred_at,
                     )) {
-                        fx_impact += disposed_basis * sale_rate - disposed_reporting_basis;
+                        let impact = disposed_basis * sale_rate - disposed_reporting_basis;
+                        fx_impact += if position.short { -impact } else { impact };
                         fx_impact_known = true;
                     } else {
                         historical_fx_complete = false;
@@ -1427,7 +1465,8 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
     for ((_, _, currency), position) in &positions {
         if currency != &reporting_currency && position.quantity > Decimal::ZERO {
             if let Some((current_rate, _)) = fx(connection, currency, &reporting_currency)? {
-                fx_impact += position.cost_basis * current_rate - position.reporting_cost_basis;
+                let impact = position.cost_basis * current_rate - position.reporting_cost_basis;
+                fx_impact += if position.short { -impact } else { impact };
                 fx_impact_known = true;
             } else {
                 historical_fx_complete = false;

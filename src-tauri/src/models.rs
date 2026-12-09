@@ -85,6 +85,21 @@ pub struct ImportResult {
     pub coverage_end: String,
     pub events_added: usize,
     pub warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub statement: Option<StatementSummary>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatementSummary {
+    pub positions: usize,
+    pub closing_cash: Vec<StatementCash>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatementCash {
+    pub label: &'static str,
+    pub currency: &'static str,
+    pub amount: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]

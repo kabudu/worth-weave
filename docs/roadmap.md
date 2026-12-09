@@ -8,6 +8,7 @@ Worthweave v1 is complete when a macOS user can onboard, import supported broker
 
 - [x] Native Tauri/Rust shell, local SQLite storage, React interface, and macOS packaging.
 - [x] Account-aware Trading 212 and IBKR imports with exact scaled-integer values.
+- [x] Robinhood UK monthly PDF import for individual brokerage and Stocks and Shares ISA accounts.
 - [x] First-run reporting-currency onboarding and editable local settings.
 - [x] Device-aware, explicitly approved local-AI runtime and model onboarding.
 - [x] Deterministic open-quantity, average-cost, activity, and income projections.
@@ -25,3 +26,5 @@ Worthweave v1 is complete when a macOS user can onboard, import supported broker
 - Missing prices, FX rates, or history produce an explicit unavailable or partial state—not an estimate.
 - Changing reporting currency recomputes views and never rewrites events.
 - LLM output is explanatory and cannot become ledger truth.
+
+Robinhood UK statements with populated FX or pending-settlement tables need representative fixtures before those rows can be imported.

@@ -1222,7 +1222,9 @@ pub fn total_return_attribution(connection: &Connection) -> Result<TotalReturnAt
     let mut statement = connection.prepare(
         "SELECT account_id, instrument_id, event_type, amount_coefficient, amount_scale,
                 currency, quantity_coefficient, quantity_scale, occurred_at,
-                native_amount_coefficient, native_amount_scale, native_currency,
+                CASE WHEN source_id LIKE 'robinhood-uk:%' THEN amount_coefficient ELSE native_amount_coefficient END,
+                CASE WHEN source_id LIKE 'robinhood-uk:%' THEN amount_scale ELSE native_amount_scale END,
+                native_currency,
                 broker_fx_coefficient, broker_fx_scale
          FROM events ORDER BY occurred_at, id",
     )?;

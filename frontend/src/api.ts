@@ -25,6 +25,10 @@ const importResultSchema = z.object({
   coverage_end: z.string(),
   events_added: z.number().int().nonnegative(),
   warnings: z.array(z.string()),
+  statement: z.object({
+    positions: z.number().int().nonnegative(),
+    closing_cash: z.array(z.object({ label: z.string(), currency: z.enum(["GBP", "USD"]), amount: z.string() })),
+  }).optional(),
 });
 
 export type Account = z.infer<typeof accountSchema>;

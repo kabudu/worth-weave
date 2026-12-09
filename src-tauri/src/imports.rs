@@ -14,6 +14,8 @@ use crate::db;
 use crate::error::{Result, WorthweaveError};
 use crate::models::ImportResult;
 
+mod robinhood_uk;
+
 const MAX_IMPORT_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_IMPORT_ROWS: usize = 500_000;
 
@@ -109,7 +111,9 @@ fn exact_value(value: Decimal, minimum_scale: Option<u32>) -> ExactValue {
     }
 }
 
-fn imported_corporate_action_adjustments(events: &[Event]) -> Vec<(String, String, i64, i64)> {
+fn imported_corporate_action_adjustments<'a>(
+    events: impl IntoIterator<Item = &'a Event>,
+) -> Vec<(String, String, i64, i64)> {
     let mut actions = std::collections::BTreeSet::new();
     let mut legs: HashMap<(String, String), (Option<Decimal>, Option<Decimal>)> = HashMap::new();
     for event in events {
@@ -198,7 +202,7 @@ fn stable_id(prefix: &str, row: &StringRecord) -> String {
     format!("{prefix}:{}", hex(&hash.finalize()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut output = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -731,23 +735,25 @@ fn parse_ibkr(content: &[u8]) -> Result<ParsedImport> {
     })
 }
 
-pub fn import_csv(
+pub fn import_file(
     connection: &mut Connection,
     account_id: &str,
     path: &Path,
     confirmed_account_type: &str,
 ) -> Result<ImportResult> {
-    if path
-        .extension()
-        .and_then(|value| value.to_str())
-        .is_none_or(|value| !value.eq_ignore_ascii_case("csv"))
-    {
-        return Err(WorthweaveError::UnsupportedFile);
-    }
-    let (broker, account_type) =
+    let (broker, account_type, jurisdiction) =
         db::account_identity(connection, account_id)?.ok_or(WorthweaveError::AccountNotFound)?;
     if account_type != confirmed_account_type {
         return Err(WorthweaveError::AccountTypeMismatch);
+    }
+    let uk_statement = broker == "robinhood" && jurisdiction == "GB";
+    let extension = if uk_statement { "pdf" } else { "csv" };
+    if path
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_none_or(|value| !value.eq_ignore_ascii_case(extension))
+    {
+        return Err(WorthweaveError::UnsupportedFile);
     }
     let mut content = Vec::new();
     std::fs::File::open(path)?
@@ -757,12 +763,33 @@ pub fn import_csv(
         return Err(WorthweaveError::ImportTooLarge);
     }
     let digest = hex(&Sha256::digest(&content));
-    let parsed = match broker.as_str() {
-        "trading_212" => parse_trading212(&content)?,
-        "ibkr" => parse_ibkr(&content)?,
-        "robinhood" => return Err(WorthweaveError::UnsupportedBrokerImport),
-        _ => return Err(WorthweaveError::UnsupportedBrokerImport),
+    let (mut parsed, statement) = if uk_statement {
+        let (parsed, statement) = robinhood_uk::parse(&content, &account_type)?;
+        (parsed, Some(statement))
+    } else {
+        (
+            match broker.as_str() {
+                "trading_212" => parse_trading212(&content)?,
+                "ibkr" => parse_ibkr(&content)?,
+                _ => return Err(WorthweaveError::UnsupportedBrokerImport),
+            },
+            None,
+        )
     };
+    if uk_statement && parsed.positions.is_empty() {
+        parsed.positions.push(PositionSnapshot {
+            report_date: parsed.end,
+            instrument_id: format!("robinhood:snapshot:{account_id}"),
+            quantity: exact_value(Decimal::ZERO, None),
+            symbol: None,
+            name: None,
+            asset_class: None,
+            market_price: None,
+            price_currency: None,
+            cost_basis: None,
+            position_value: None,
+        });
+    }
     if parsed.events.len().saturating_add(parsed.positions.len()) > MAX_IMPORT_ROWS {
         return Err(WorthweaveError::ImportRowLimit);
     }
@@ -799,8 +826,14 @@ pub fn import_csv(
     let new_events = parsed.events;
     let batch_id = existing_batch.unwrap_or_else(|| Uuid::new_v4().to_string());
     let transaction = connection.transaction()?;
+    if let Some(statement) = &statement {
+        statement.check_destination(&transaction, account_id, &batch_id)?;
+    }
     if !repairing {
-        transaction.execute("INSERT INTO import_batches (id, account_id, original_filename, content_sha256, coverage_start, coverage_end) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![batch_id, account_id, path.file_name().and_then(|value| value.to_str()).unwrap_or("broker-export.csv"), digest, parsed.start.to_string(), parsed.end.to_string()])?;
+        transaction.execute("INSERT INTO import_batches (id, account_id, original_filename, content_sha256, coverage_start, coverage_end) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", params![batch_id, account_id, path.file_name().and_then(|value| value.to_str()).unwrap_or(extension), digest, parsed.start.to_string(), parsed.end.to_string()])?;
+    }
+    if let Some(statement) = &statement {
+        statement.save(&transaction, &batch_id)?;
     }
     let mut events_added = 0;
     for event in &new_events {
@@ -812,7 +845,7 @@ pub fn import_csv(
                    name=COALESCE(excluded.name, instruments.name),
                    isin=COALESCE(excluded.isin, instruments.isin),
                    asset_class=COALESCE(excluded.asset_class, instruments.asset_class), updated_at=CURRENT_TIMESTAMP",
-                params![instrument_id, event.symbol, event.name, instrument_id, event.asset_class],
+                params![instrument_id, event.symbol, event.name, (broker != "robinhood").then_some(instrument_id), event.asset_class],
             )?;
         }
         events_added += transaction.execute("INSERT OR IGNORE INTO events (id, account_id, import_batch_id, source_id, event_type, occurred_at, description, amount_coefficient, amount_scale, currency, quantity_coefficient, quantity_scale, native_amount_coefficient, native_amount_scale, native_currency, broker_fx_coefficient, broker_fx_scale, instrument_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)", params![Uuid::new_v4().to_string(), account_id, batch_id, event.source_id, event.event_type, event.occurred_at, event.description, event.amount.as_ref().map(|value| &value.coefficient), event.amount.as_ref().map(|value| value.scale), event.currency, event.quantity.as_ref().map(|value| &value.coefficient), event.quantity.as_ref().map(|value| value.scale), event.native_amount.as_ref().map(|value| &value.coefficient), event.native_amount.as_ref().map(|value| value.scale), event.native_currency, event.broker_fx_rate.as_ref().map(|value| &value.coefficient), event.broker_fx_rate.as_ref().map(|value| value.scale), event.instrument_id])?;
@@ -855,7 +888,7 @@ pub fn import_csv(
                 position.instrument_id,
                 position.symbol,
                 position.name,
-                position.instrument_id, position.asset_class
+                (broker != "robinhood").then_some(&position.instrument_id), position.asset_class
             ],
         )?;
         if let (Some(price), Some(currency)) = (&position.market_price, &position.price_currency) {
@@ -868,13 +901,13 @@ pub fn import_csv(
                    currency=excluded.currency,
                    as_of=excluded.as_of,
                    source=excluded.source
-                 WHERE excluded.as_of >= market_prices.as_of",
+                 WHERE excluded.as_of >= market_prices.as_of AND (?6 OR market_prices.source <> 'manual')",
                 params![
                     position.instrument_id,
                     price.coefficient,
                     price.scale,
                     currency,
-                    position.report_date.to_string()
+                    position.report_date.to_string(), !uk_statement
                 ],
             )?;
         }
@@ -917,6 +950,7 @@ pub fn import_csv(
         coverage_end: parsed.end.to_string(),
         events_added,
         warnings,
+        statement: statement.as_ref().map(robinhood_uk::Statement::summary),
     })
 }
 
@@ -1106,7 +1140,7 @@ mod tests {
             "ClientAccountID,CurrencyPrimary,TradeID,Buy/Sell,TradeMoney,Date/Time,Quantity,NetCash,Description,Symbol,ISIN,AssetClass\nU1,GBP,T1,BUY,20.00,2026-07-01;10:00:00,2,-20.00,Example holding,TEST,GB00TEST0001,STK\nClientAccountID,CurrencyPrimary,ReportDate,Quantity,MarkPrice,PositionValue,CostBasisMoney,LevelOfDetail,Symbol,Description,ISIN,Conid,AssetClass\nU1,GBP,2026-07-10,2,10,20,20,Summary,TEST,Example holding,GB00TEST0001,123,STK\n",
         )
         .expect("export");
-        let result = import_csv(&mut connection, &account.id, &path, "invest").expect("import");
+        let result = import_file(&mut connection, &account.id, &path, "invest").expect("import");
         assert_eq!(result.events_added, 1);
         let reconciliation =
             crate::projections::reconciliation(&connection).expect("reconciliation");
@@ -1116,7 +1150,7 @@ mod tests {
             .execute("UPDATE events SET instrument_id='symbol:TEST'", [])
             .expect("simulate legacy symbol fallback");
         let repaired =
-            import_csv(&mut connection, &account.id, &path, "invest").expect("idempotent repair");
+            import_file(&mut connection, &account.id, &path, "invest").expect("idempotent repair");
         assert_eq!(repaired.events_added, 0);
         assert!(
             repaired
@@ -1161,7 +1195,7 @@ mod tests {
         )
         .expect("export");
         assert!(matches!(
-            import_csv(&mut connection, &account.id, &path, "individual_brokerage"),
+            import_file(&mut connection, &account.id, &path, "individual_brokerage"),
             Err(WorthweaveError::UnsupportedBrokerImport)
         ));
     }

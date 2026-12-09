@@ -42,7 +42,7 @@ The screenshots below show the earlier layout using Worthweave's isolated showca
 - Account-aware CSV imports for Trading 212 and Interactive Brokers.
 - Verified read-only Trading 212 API support for Invest and Stocks and Shares ISA accounts, synchronising official history exports and current positions without manual CSV uploads.
 - Read-only IBKR Flex Web Service support, synchronising a preconfigured single-account Activity Flex Query through the same validated import pipeline.
-- Region-aware Robinhood UK and US account tracking, with imports enabled as export schemas are validated.
+- Robinhood UK monthly PDF statement import for individual brokerage and Stocks and Shares ISA accounts.
 - Separate histories for each provider, account, and tax wrapper—including general investment accounts, Stocks and Shares ISAs, and supported US brokerage and retirement accounts.
 - Exact quantities, cost basis, average cost, value, and gain/loss calculations.
 - Allocation by broker, account, asset class, sector, geography, and source currency.

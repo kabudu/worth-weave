@@ -27,4 +27,4 @@ Worthweave v1 is complete when a macOS user can onboard, import supported broker
 - Changing reporting currency recomputes views and never rewrites events.
 - LLM output is explanatory and cannot become ledger truth.
 
-Robinhood UK statements with populated FX or pending-settlement tables need representative fixtures before those rows can be imported.
+Validate populated Robinhood UK FX and pending-settlement tables against real exports, including trades that settle in the following statement period. Worthweave preserves these rows for reference while settlement matching and FX accounting are unverified.

@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.16] - 2026-12-09
+
+Worthweave can import Robinhood UK monthly statements that contain FX activity or trades pending settlement.
+
+### Added
+
+- **Statement details** show the reported FX and unsettled trade rows and totals in the import confirmation.
+- Worthweave keeps those rows with the statement for reference and excludes them from transaction history and return calculations.
+
 ## [0.3.15] - 2026-12-09
 
 Worthweave imports Robinhood UK monthly statements for individual brokerage and Stocks and Shares ISA accounts.
@@ -263,7 +272,8 @@ Worthweave 0.3.1 makes portfolio results easier to scan and keeps dependency aud
 - Loopback-only local AI access, restrictive content security policy, and owner-only local storage.
 - Update archives signed by a dedicated key and verified against a public key embedded in the application.
 
-[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.15...HEAD
+[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.16...HEAD
+[0.3.16]: https://github.com/kabudu/worth-weave/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/kabudu/worth-weave/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/kabudu/worth-weave/compare/v0.3.13...v0.3.14
 [0.3.13]: https://github.com/kabudu/worth-weave/compare/v0.3.12...v0.3.13

@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 use super::{Event, ParsedImport, PositionSnapshot, exact_value, hex};
 use crate::{
     error::{Result, WorthweaveError},
-    models::{StatementCash, StatementSummary},
+    models::{StatementCash, StatementSummary, StatementTable},
 };
 
 fn invalid(message: impl Into<String>) -> WorthweaveError {
@@ -40,6 +40,7 @@ pub(super) struct Statement {
     end: NaiveDate,
     cash: Vec<CashBalance>,
     positions: usize,
+    reported_tables: Vec<StatementTable>,
 }
 
 impl Statement {
@@ -82,12 +83,21 @@ impl Statement {
             "INSERT OR IGNORE INTO robinhood_uk_statement_cash (import_batch_id,balances) VALUES (?1,?2)",
             params![batch, balances],
         )?;
+        if !self.reported_tables.is_empty() {
+            let tables = serde_json::to_string(&self.reported_tables)
+                .map_err(|_| invalid("could not save the reported statement tables"))?;
+            db.execute(
+                "INSERT OR IGNORE INTO robinhood_uk_statement_tables (import_batch_id,reported_tables) VALUES (?1,?2)",
+                params![batch, tables],
+            )?;
+        }
         Ok(())
     }
 
     pub(super) fn summary(&self) -> StatementSummary {
         StatementSummary {
             positions: self.positions,
+            reported_tables: self.reported_tables.clone(),
             closing_cash: self
                 .cash
                 .iter()
@@ -504,25 +514,50 @@ fn activity(rows: &[Vec<String>], start: NaiveDate, end: NaiveDate) -> Result<Ve
     Ok(events)
 }
 
-fn check_empty(rows: &[Vec<String>], label: &str) -> Result<()> {
-    if rows.len() != 1 || rows[0][0] != label {
-        return Err(invalid(
-            "this statement contains pending trades or FX movements that cannot yet be imported",
-        ));
+fn reported_table(
+    mut rows: Vec<Vec<String>>,
+    title: &'static str,
+    columns: &'static [&'static str],
+    total_label: &str,
+) -> Result<Option<StatementTable>> {
+    let totals = rows
+        .pop()
+        .filter(|row| row[0] == total_label)
+        .ok_or_else(|| invalid(format!("missing or misplaced totals in {title}")))?;
+    if rows.is_empty() {
+        let (currency, debit, credit) = sides(&totals)?;
+        if currency == "USD"
+            && debit.is_zero()
+            && credit.is_zero()
+            && totals[columns.len() - 2..]
+                .iter()
+                .all(|value| !value.is_empty())
+        {
+            return Ok(None);
+        }
+        return Err(invalid(format!(
+            "{title} reports amounts without any readable rows"
+        )));
     }
-    let row = &rows[0];
-    let (currency, debit, credit) = sides(row)?;
-    if currency != "USD"
-        || row[row.len() - 2].is_empty()
-        || row[row.len() - 1].is_empty()
-        || !debit.is_zero()
-        || !credit.is_zero()
+    if rows
+        .iter()
+        .any(|row| row[0].is_empty() || row[0] == total_label)
+        || rows
+            .iter()
+            .chain([&totals])
+            .flatten()
+            .any(|value| value.chars().count() > 4096)
     {
-        return Err(invalid(
-            "this statement contains pending trades or FX movements that cannot yet be imported",
-        ));
+        return Err(invalid(format!("unrecognised rows in {title}")));
     }
-    Ok(())
+    // Keep source strings because the broker's units, fee treatment and matching
+    // rules for these sections are unverified. They are not ledger events.
+    Ok(Some(StatementTable {
+        title,
+        columns,
+        rows,
+        totals,
+    }))
 }
 
 fn parse_pages(pages: &[Page], account_type: &str) -> Result<(ParsedImport, Statement)> {
@@ -564,16 +599,29 @@ fn parse_pages(pages: &[Page], account_type: &str) -> Result<(ParsedImport, Stat
     };
     let positions = holdings(&take(Section::Portfolio)?, end)?;
     let events = activity(&take(Section::Activity)?, start, end)?;
-    check_empty(
-        &take(Section::Pending)?,
-        "Total Executed Trades Pending Settlement",
-    )?;
-    check_empty(&take(Section::Fx)?, "Total USD Funds Paid and Received")?;
+    let reported_tables = [
+        reported_table(
+            take(Section::Fx)?,
+            "FX activity",
+            FX,
+            "Total USD Funds Paid and Received",
+        )?,
+        reported_table(
+            take(Section::Pending)?,
+            "Trades pending settlement",
+            PENDING,
+            "Total Executed Trades Pending Settlement",
+        )?,
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
     let statement = Statement {
         start,
         end,
         cash,
         positions: positions.len(),
+        reported_tables,
     };
     let parsed = ParsedImport {
         start, end, events, positions,
@@ -699,7 +747,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_inconsistent_totals_and_unverified_fx() {
+    fn refuses_inconsistent_activity_totals_and_missing_fx_rows() {
         let mut pages = statements();
         pages[2][3].last_mut().unwrap().text = "$0.24".into();
         let Err(err) = parse_pages(&pages, "individual_brokerage") else {
@@ -712,6 +760,55 @@ mod tests {
         let Err(err) = parse_pages(&pages, "individual_brokerage") else {
             panic!("nonzero FX accepted")
         };
-        assert!(err.to_string().contains("FX movements"));
+        assert!(err.to_string().contains("without any readable rows"));
+    }
+
+    #[test]
+    fn preserves_reported_fx_and_pending_trades_without_adding_ledger_events() {
+        let mut pages = statements();
+        let fx_row = [
+            "GBP to USD conversion",
+            "",
+            "Cash",
+            "29/06/2026",
+            "1.2750",
+            "£25.00",
+            "$31.88",
+        ];
+        let pending_row = [
+            "Example Company",
+            "Cash",
+            "Buy",
+            "30/06/2026",
+            "01/07/2026",
+            "2.5",
+            "$4.00",
+            "$10.00",
+            "",
+        ];
+        pages[4].insert(2, line(&fx_row));
+        pages[4][3].last_mut().unwrap().text = "$31.88".into();
+        pages[3].insert(2, line(&pending_row));
+        let (parsed, statement) = parse_pages(&pages, "individual_brokerage").unwrap();
+        assert_eq!(parsed.events.len(), 1);
+        assert_eq!(parsed.events[0].event_type, "interest");
+        assert_eq!(parsed.positions.len(), 1);
+        assert_eq!(statement.reported_tables[0].rows[0], fx_row);
+        assert_eq!(statement.reported_tables[1].rows[0], pending_row);
+        assert_eq!(statement.reported_tables[0].totals[6], "$31.88");
+
+        let mut db = rusqlite::Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE robinhood_uk_statement_cash (import_batch_id TEXT PRIMARY KEY, balances TEXT);
+             CREATE TABLE robinhood_uk_statement_tables (import_batch_id TEXT PRIMARY KEY, reported_tables TEXT);").unwrap();
+        let transaction = db.transaction().unwrap();
+        statement.save(&transaction, "statement-1").unwrap();
+        statement.save(&transaction, "statement-1").unwrap();
+        let stored: String = transaction.query_row(
+            "SELECT reported_tables FROM robinhood_uk_statement_tables WHERE import_batch_id = 'statement-1'",
+            [], |row| row.get(0),
+        ).unwrap();
+        let tables: serde_json::Value = serde_json::from_str(&stored).unwrap();
+        assert_eq!(tables[0]["rows"][0][5], "£25.00");
+        assert_eq!(tables[1]["rows"][0][4], "01/07/2026");
     }
 }

@@ -28,6 +28,9 @@ const importResultSchema = z.object({
   statement: z.object({
     positions: z.number().int().nonnegative(),
     closing_cash: z.array(z.object({ label: z.string(), currency: z.enum(["GBP", "USD"]), amount: z.string() })),
+    reported_tables: z.array(z.object({
+      title: z.string(), columns: z.array(z.string()), rows: z.array(z.array(z.string())), totals: z.array(z.string()),
+    })).optional(),
   }).optional(),
 });
 

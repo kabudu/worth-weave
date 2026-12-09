@@ -93,6 +93,16 @@ pub struct ImportResult {
 pub struct StatementSummary {
     pub positions: usize,
     pub closing_cash: Vec<StatementCash>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub reported_tables: Vec<StatementTable>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct StatementTable {
+    pub title: &'static str,
+    pub columns: &'static [&'static str],
+    pub rows: Vec<Vec<String>>,
+    pub totals: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]

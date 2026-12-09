@@ -383,7 +383,8 @@ pub fn open(path: &Path) -> Result<Connection> {
            (7, 'generic_corporate_action_metadata'),
            (8, 'broker_api_connections'),
            (9, 'broker_sync_cooldowns'),
-           (10, 'robinhood_uk_statements');
+           (10, 'robinhood_uk_statements'),
+           (11, 'robinhood_uk_reported_tables');
          CREATE TABLE IF NOT EXISTS broker_connections (
            account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
            provider TEXT NOT NULL,
@@ -398,7 +399,11 @@ pub fn open(path: &Path) -> Result<Connection> {
            import_batch_id TEXT PRIMARY KEY NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
            balances TEXT NOT NULL
          );
-         PRAGMA user_version = 10;",
+         CREATE TABLE IF NOT EXISTS robinhood_uk_statement_tables (
+           import_batch_id TEXT PRIMARY KEY NOT NULL REFERENCES import_batches(id) ON DELETE CASCADE,
+           reported_tables TEXT NOT NULL
+         );
+         PRAGMA user_version = 11;",
     )?;
     let has_retry_after = {
         let mut statement = connection.prepare("PRAGMA table_info(broker_connections)")?;
@@ -432,7 +437,7 @@ pub fn open(path: &Path) -> Result<Connection> {
     Ok(connection)
 }
 
-pub const SCHEMA_VERSION: i64 = 10;
+pub const SCHEMA_VERSION: i64 = 11;
 
 #[cfg(test)]
 pub fn schema_version(connection: &Connection) -> Result<i64> {

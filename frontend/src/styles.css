@@ -614,3 +614,10 @@ footer { font-size:10px; }
 }
 
 .import-success .statement-closing { flex-wrap:wrap;gap:16px 28px; }
+.statement-reported { max-width:760px; margin:0 auto 20px; text-align:left; }
+.statement-reported details { border-top:1px solid var(--line); }
+.statement-reported summary { cursor:pointer; padding:12px 0; font-size:13px; font-weight:600; }
+.statement-table-scroll { overflow:auto; max-height:240px; }
+.statement-reported table { width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+.statement-reported :is(td, th) { padding:8px; text-align:left; border-top:1px solid var(--line); }
+.statement-reported tfoot { font-weight:600; }

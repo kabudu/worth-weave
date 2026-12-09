@@ -18,6 +18,8 @@ type ImportDialogProps = {
   onClose: () => void;
 };
 
+type ImportSummary = ImportResult & { reportedStatements: ImportResult[] };
+
 function errorMessage(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
@@ -39,7 +41,7 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
   const [displayName, setDisplayName] = useState("Trading 212 ISA");
   const [filePaths, setFilePaths] = useState<string[]>([]);
   const [pickerError, setPickerError] = useState("");
-  const [result, setResult] = useState<ImportResult | null>(null);
+  const [result, setResult] = useState<ImportSummary | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -84,6 +86,9 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
         coverage_end: results.map((item) => item.coverage_end).sort().at(-1)!,
         events_added: results.reduce((total, item) => total + item.events_added, 0),
         warnings: [...new Set(results.flatMap((item) => item.warnings))],
+        reportedStatements: [...new Map(results
+          .filter((item) => item.statement?.reported_tables?.length)
+          .map((item) => [item.batch_id, item])).values()],
       };
     },
     onSuccess: setResult,
@@ -211,6 +216,24 @@ export function ImportDialog({ open, onClose }: ImportDialogProps) {
             </dl>
           )}
           {result.warnings.map((warning) => <small key={warning}>{warning}</small>)}
+          {result.reportedStatements.length > 0 && (
+            <div className="statement-reported">
+              <small>FX and pending trades are saved as reported. Portfolio calculations use settled account activity.</small>
+              {result.reportedStatements.flatMap((statement) => statement.statement?.reported_tables?.map((table) => {
+                const label = `${table.title} · ${statement.coverage_end}`;
+                return <details key={`${statement.batch_id}:${table.title}`}>
+                  <summary>{label} ({table.rows.length.toLocaleString()})</summary>
+                  <div className="statement-table-scroll" role="region" tabIndex={0} aria-label={label}>
+                    <table aria-label={label}>
+                      <thead><tr>{table.columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+                      <tbody>{table.rows.map((row, index) => <tr key={index}>{row.map((value, column) => <td key={column}>{value}</td>)}</tr>)}</tbody>
+                      <tfoot><tr>{table.totals.map((value, column) => <td key={column}>{value}</td>)}</tr></tfoot>
+                    </table>
+                  </div>
+                </details>;
+              }) ?? [])}
+            </div>
+          )}
           <button className="primary-button" type="button" onClick={close}>Done</button>
         </section>
       ) : (

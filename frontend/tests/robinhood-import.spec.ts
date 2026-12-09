@@ -34,7 +34,10 @@ for (const { width, height } of [{ width: 960, height: 760 }, { width: 390, heig
             statement: { positions: importedIsa ? 1 : 0, closing_cash: [
               { label: "GBP Cash Balance", currency: "GBP", amount: "12.5" },
               { label: importedIsa ? "Pending GBP Conversion" : "USD Cash Balance", currency: "USD", amount: "5" },
-            ] },
+            ], reported_tables: importedIsa ? [] : [{
+              title: "FX activity", columns: ["Description", "Debit", "Credit"],
+              rows: [["GBP to USD conversion", "£25.00", "$31.88"]], totals: ["Total", "£25.00", "$31.88"],
+            }] },
           };
         }
         if (command === "portfolio_summary") return { reporting_currency: "USD", account_count: accounts.length, import_count: 0, data_status: "awaiting_imports" };
@@ -87,6 +90,8 @@ for (const { width, height } of [{ width: 960, height: 760 }, { width: 390, heig
     await expect(dialog.getByRole("heading", { name: "Statement processed" })).toBeVisible();
     await expect(dialog.getByText("USD Cash Balance")).toBeVisible();
     await expect(dialog.getByText("Added 1 activity record.")).toBeVisible();
+    await dialog.getByText("FX activity · 2026-01-31 (1)").click();
+    await expect(dialog.getByRole("table", { name: "FX activity · 2026-01-31" }).getByText("GBP to USD conversion")).toBeVisible();
     await capture("uk-brokerage-pdf-complete");
     await auditDialog();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);

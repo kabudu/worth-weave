@@ -55,6 +55,8 @@ The screenshots below show the earlier layout using Worthweave's isolated showca
 - Signed in-app updates with a clear install-and-restart prompt.
 - Native Apple Silicon macOS application with no Python runtime or web server.
 
+If Private AI is paused after an update, open **Settings → Private AI → Update private AI**. This repairs the local installation without changing your model. If you started Rapid-MLX separately, restart it afterwards.
+
 ## First run
 
 Onboarding keeps setup short and reversible:

@@ -197,13 +197,22 @@ fn update_settings(input: UpdateSettingsInput, state: State<'_, AppState>) -> Re
 }
 
 #[tauri::command]
-fn ai_recommendation() -> AiRecommendation {
-    ai::recommendation()
+async fn ai_recommendation() -> Result<AiRecommendation> {
+    tauri::async_runtime::spawn_blocking(ai::recommendation)
+        .await
+        .map_err(|_| WorthweaveError::StateUnavailable)
+}
+
+#[tauri::command]
+async fn repair_private_ai() -> Result<()> {
+    tauri::async_runtime::spawn_blocking(ai::repair_rapid)
+        .await
+        .map_err(|_| WorthweaveError::StateUnavailable)?
 }
 
 #[tauri::command]
 async fn setup_recommended_ai(state: State<'_, AppState>) -> Result<AppSettings> {
-    let recommendation = ai::recommendation();
+    let recommendation = ai_recommendation().await?;
     let install_target = recommendation.clone();
     tauri::async_runtime::spawn_blocking(move || {
         ai::stop_managed_runtime();
@@ -603,6 +612,7 @@ pub fn run() {
             list_currencies,
             update_settings,
             ai_recommendation,
+            repair_private_ai,
             setup_recommended_ai,
             skip_ai_setup,
             explain_portfolio,

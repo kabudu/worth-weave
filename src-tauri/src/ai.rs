@@ -135,6 +135,88 @@ fn available(command: &str) -> bool {
     command_path(command).is_some()
 }
 
+const FILELOCK_REQUIREMENT: &str = "filelock>=4.7.0";
+const RAPID_INSTALL: &[&str] = &[
+    "tool",
+    "install",
+    "--force",
+    "--with",
+    FILELOCK_REQUIREMENT,
+    "rapid-mlx==0.10.7",
+];
+
+fn patched_filelock(packages: &str) -> bool {
+    packages.lines().any(|line| {
+        let Some(version) = line.strip_prefix("filelock==") else {
+            return false;
+        };
+        let mut parts = version.split('.').map(str::parse::<u32>);
+        matches!((parts.next(), parts.next(), parts.next(), parts.next()),
+            (Some(Ok(major)), Some(Ok(minor)), Some(Ok(_)), None) if (major, minor) >= (4, 7))
+    })
+}
+
+// Inspect the same isolated uv environment used to pull and serve the model.
+fn rapid_bin(uv: &std::path::Path) -> Option<PathBuf> {
+    let dir = Command::new(uv).args(["tool", "dir"]).output().ok()?;
+    if !dir.status.success() {
+        return None;
+    }
+    let root = PathBuf::from(String::from_utf8(dir.stdout).ok()?.trim());
+    let bin = root.join("rapid-mlx/bin");
+    (root.is_absolute() && bin.join("rapid-mlx").is_file() && bin.join("python").is_file())
+        .then_some(bin)
+}
+
+fn verified_rapid(uv: &std::path::Path) -> Option<PathBuf> {
+    let bin = rapid_bin(uv)?;
+    let executable = bin.join("rapid-mlx");
+    let python = bin.join("python");
+    let packages = Command::new(uv)
+        .args(["pip", "list", "--offline", "--format", "freeze", "--python"])
+        .arg(&python)
+        .output()
+        .ok()?;
+    if !packages.status.success() || !patched_filelock(&String::from_utf8(packages.stdout).ok()?) {
+        return None;
+    }
+    Command::new(uv)
+        .args(["pip", "check", "--offline", "--python"])
+        .arg(python)
+        .output()
+        .ok()?
+        .status
+        .success()
+        .then_some(executable)
+}
+
+fn rapid_executable() -> Result<PathBuf> {
+    command_path("uv").and_then(|uv| verified_rapid(&uv)).ok_or_else(||
+        WorthweaveError::LocalAi("Private AI needs a security or compatibility update. Open Settings and update Private AI before asking a question.".into()))
+}
+
+pub fn repair_rapid() -> Result<()> {
+    let unavailable = || {
+        WorthweaveError::InvalidSettings(
+            "Could not find the Private AI installation. Run setup again.".into(),
+        )
+    };
+    let uv = command_path("uv").ok_or_else(unavailable)?;
+    let bin = rapid_bin(&uv).ok_or_else(unavailable)?;
+    stop_managed_runtime();
+    let status = Command::new(&uv)
+        .args(["pip", "install", "--python"])
+        .arg(bin.join("python"))
+        .arg(FILELOCK_REQUIREMENT)
+        .status()?;
+    if !status.success() || verified_rapid(&uv).is_none() {
+        return Err(WorthweaveError::InvalidSettings(
+            "Private AI could not be verified. Run setup again.".into(),
+        ));
+    }
+    Ok(())
+}
+
 pub fn recommendation() -> AiRecommendation {
     let total_memory = memory_gib();
     if cfg!(target_os = "macos") && cfg!(target_arch = "aarch64") {
@@ -148,7 +230,7 @@ pub fn recommendation() -> AiRecommendation {
             rationale: format!(
                 "Apple Silicon with {total_memory} GB unified memory and about {available_memory} GB currently available. Worthweave reserves {reserve_memory} GB for macOS and other apps before selecting a model."
             ),
-            installed: available("rapid-mlx"),
+            installed: rapid_executable().is_ok(),
             supported: true,
         }
     } else {
@@ -176,24 +258,20 @@ pub fn install(recommendation: &AiRecommendation) -> Result<()> {
                 "Rapid-MLX setup requires uv. Install uv, then try again.".into(),
             )
         })?;
-        let install = Command::new(&uv)
-            .args(["tool", "install", "--force", "rapid-mlx==0.10.7"])
-            .status()?;
+        let install = Command::new(&uv).args(RAPID_INSTALL).status()?;
         if !install.success() {
             return Err(WorthweaveError::InvalidSettings(
                 "Rapid-MLX installation failed".into(),
             ));
         }
-        let pull = Command::new(&uv)
-            .args([
-                "tool",
-                "run",
-                "--from",
-                "rapid-mlx==0.10.7",
-                "rapid-mlx",
-                "pull",
-                &recommendation.model,
-            ])
+        let executable = verified_rapid(&uv).ok_or_else(|| {
+            WorthweaveError::InvalidSettings(
+                "Private AI failed its security or compatibility check. Update uv and try again."
+                    .into(),
+            )
+        })?;
+        let pull = Command::new(executable)
+            .args(["pull", &recommendation.model])
             .status()?;
         if !pull.success() {
             return Err(WorthweaveError::InvalidSettings(
@@ -272,14 +350,14 @@ fn local_endpoint(endpoint: &str) -> Result<reqwest::Url> {
     Ok(base)
 }
 
-fn start_runtime(runtime: &str, model: &str) -> Result<Child> {
+fn start_runtime(runtime: &str, model: &str, rapid: Option<PathBuf>) -> Result<Child> {
     if model.is_empty() || model.chars().count() > 160 {
         return Err(WorthweaveError::LocalAi(
             "configured model name is invalid".into(),
         ));
     }
     let mut command = if runtime == "rapid-mlx" {
-        let executable = command_path("rapid-mlx").ok_or_else(|| {
+        let executable = rapid.ok_or_else(|| {
             WorthweaveError::LocalAi(
                 "Rapid-MLX could not be found. Set up private AI again in Settings.".into(),
             )
@@ -312,6 +390,15 @@ fn start_runtime(runtime: &str, model: &str) -> Result<Child> {
 }
 
 async fn ensure_runtime(runtime: &str, model: &str, base: &reqwest::Url) -> Result<()> {
+    let rapid = if runtime == "rapid-mlx" {
+        Some(
+            tauri::async_runtime::spawn_blocking(rapid_executable)
+                .await
+                .map_err(|_| WorthweaveError::StateUnavailable)??,
+        )
+    } else {
+        None
+    };
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_millis(500))
         .timeout(Duration::from_secs(2))
@@ -328,7 +415,7 @@ async fn ensure_runtime(runtime: &str, model: &str, base: &reqwest::Url) -> Resu
     {
         return Ok(());
     }
-    let process = start_runtime(runtime, model)?;
+    let process = start_runtime(runtime, model, rapid)?;
     track_runtime(process)?;
     let startup_timeout = if runtime == "rapid-mlx" {
         Duration::from_secs(180)
@@ -479,6 +566,59 @@ pub async fn explain(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rapid_requires_patched_stable_filelock() {
+        assert!(
+            RAPID_INSTALL
+                .windows(2)
+                .any(|pair| pair == ["--with", "filelock>=4.7.0"])
+        );
+        for version in ["4.7.0", "4.10.0", "5.0.0"] {
+            assert!(patched_filelock(&format!(
+                "other==1.0.0\nfilelock=={version}\n"
+            )));
+        }
+        for version in ["3.29.7", "4.6.99", "4.7.0rc1", "4.7", "", "unknown"] {
+            assert!(!patched_filelock(&format!("filelock=={version}")));
+        }
+        assert!(!patched_filelock("notfilelock==4.7.0"));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn rapid_verification_requires_compatible_packages_in_the_tool_environment() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let bin = root.join("rapid-mlx/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        for name in ["python", "rapid-mlx"] {
+            std::fs::File::create(bin.join(name)).unwrap();
+        }
+        let uv = root.join("uv");
+        std::fs::write(
+            &uv,
+            r#"#!/bin/sh
+root=$(dirname "$0")
+case "$1 $2" in
+"tool dir") echo "$root" ;;
+"pip list") test "$7" = "$root/rapid-mlx/bin/python" && cat "$root/packages" ;;
+"pip check") test "$5" = "$root/rapid-mlx/bin/python" && test -f "$root/compatible" ;;
+*) exit 1 ;;
+esac
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&uv, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let packages = root.join("packages");
+        std::fs::write(&packages, "filelock==4.7.0").unwrap();
+        assert!(verified_rapid(&uv).is_none());
+        std::fs::File::create(root.join("compatible")).unwrap();
+        assert_eq!(verified_rapid(&uv), Some(bin.join("rapid-mlx")));
+        std::fs::write(&packages, "filelock==3.29.7").unwrap();
+        assert!(verified_rapid(&uv).is_none());
+    }
 
     #[test]
     fn rapid_model_selection_preserves_live_system_headroom() {

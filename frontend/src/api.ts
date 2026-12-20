@@ -209,6 +209,10 @@ export async function getAiRecommendation(signal?: AbortSignal): Promise<AiRecom
   return aiRecommendationSchema.parse(await invoke("ai_recommendation"));
 }
 
+export async function repairPrivateAi(): Promise<void> {
+  await invoke("repair_private_ai");
+}
+
 export async function setupRecommendedAi(): Promise<AppSettings> {
   return appSettingsSchema.parse(await invoke("setup_recommended_ai"));
 }

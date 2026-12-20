@@ -5,6 +5,25 @@ import { afterEach, expect, test, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 
 import { App } from "./App";
+import { AiSettingsPanel } from "./AiSetup";
+
+test("offers a consent-based repair and rechecks the existing private AI installation", async () => {
+  let installed = false;
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "repair_private_ai") { installed = true; return; }
+    if (command === "ai_recommendation") return {
+      runtime: "rapid-mlx", runtime_name: "Rapid-MLX", model: "test-model",
+      endpoint: "http://127.0.0.1:8000/v1", rationale: "Test", installed, supported: true,
+    };
+    throw new Error(String(command));
+  });
+  render(<QueryClientProvider client={new QueryClient()}><AiSettingsPanel runtime="rapid-mlx" model="original" /></QueryClientProvider>);
+  const update = await screen.findByRole("button", { name: "Update private AI" });
+  expect(installed).toBe(false);
+  fireEvent.click(update);
+  expect(await screen.findByText("Private AI passed its checks.")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Update private AI" })).toBeNull();
+});
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),

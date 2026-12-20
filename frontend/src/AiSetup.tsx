@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { getAiRecommendation, setupRecommendedAi, skipAiSetup } from "./api";
+import { getAiRecommendation, repairPrivateAi, setupRecommendedAi, skipAiSetup } from "./api";
 
 export function AiOnboarding() {
   const queryClient = useQueryClient();
@@ -38,10 +38,20 @@ export function AiOnboarding() {
 
 export function AiSettingsPanel({ runtime, model }: { runtime: string | null; model: string | null }) {
   const queryClient = useQueryClient();
-  const recommendation = useQuery({ queryKey: ["ai-recommendation"], queryFn: ({ signal }) => getAiRecommendation(signal), staleTime: Infinity });
-  const setup = useMutation({ mutationFn: setupRecommendedAi, onSuccess: async () => queryClient.invalidateQueries({ queryKey: ["settings"] }) });
+  const recommendation = useQuery({ queryKey: ["ai-recommendation"], queryFn: ({ signal }) => getAiRecommendation(signal), staleTime: 0 });
+  const setup = useMutation({ mutationFn: setupRecommendedAi, onSuccess: async () => { await Promise.all([queryClient.invalidateQueries({ queryKey: ["settings"] }), recommendation.refetch()]); } });
+  const repair = useMutation({ mutationFn: repairPrivateAi, onSuccess: async () => { await recommendation.refetch(); } });
+  const needsUpdate = runtime === "rapid-mlx" && recommendation.data?.runtime === "rapid-mlx" && !recommendation.data.installed;
+  const busy = setup.isPending || repair.isPending;
   return <section className="ai-settings">
-    <div><h3>Private AI</h3><p>{runtime && model ? "Private AI is ready on this Mac." : "AI answers are turned off."}</p></div>
-    <div><p>{recommendation.data ? "Worthweave has chosen an option that suits the available resources on this Mac." : "Checking this Mac…"}</p>{recommendation.data && <details className="technical-details"><summary>Technical details</summary><p>{recommendation.data.runtime_name} · {recommendation.data.model}</p></details>}<button className="secondary-button" type="button" disabled={!recommendation.data || setup.isPending} onClick={() => setup.mutate()}>{setup.isPending ? "Downloading and setting up…" : runtime ? "Set up again" : "Set up private AI"}</button>{setup.isPending && <small className="ai-setup-status" role="status">Keep Worthweave open. The download is several gigabytes and may take a while.</small>}{setup.isSuccess && <small className="ai-setup-success" role="status">Private AI is ready to use.</small>}{setup.isError && <small className="form-error" role="alert">Setup couldn’t finish: {String(setup.error)}</small>}</div>
+    <div><h3>Private AI</h3><p>{needsUpdate ? "Private AI is paused until its security and compatibility checks pass." : runtime && model ? "Private AI is configured on this Mac." : "AI answers are turned off."}</p></div>
+    <div>
+      {needsUpdate && <>
+        <button type="button" className="primary-button" disabled={busy} onClick={() => repair.mutate()}>{repair.isPending ? "Updating…" : "Update private AI"}</button>
+        <p>This checks for updates without changing your model. Restart any separately started Rapid-MLX server afterwards.</p>
+        {repair.isError && <small className="form-error" role="alert">{String(repair.error)}</small>}
+      </>}
+      {repair.isSuccess && !needsUpdate && <p role="status">Private AI passed its checks.</p>}
+      <p>{recommendation.isError ? "Could not check this Mac. Reopen Settings to retry." : recommendation.data ? "Worthweave has chosen an option that suits the available resources on this Mac." : "Checking this Mac…"}</p>{recommendation.data && <details className="technical-details"><summary>Technical details</summary><p>{recommendation.data.runtime_name} · {recommendation.data.model}</p></details>}<button className="secondary-button" type="button" disabled={!recommendation.data || busy} onClick={() => setup.mutate()}>{setup.isPending ? "Downloading and setting up…" : runtime ? "Set up again" : "Set up private AI"}</button>{setup.isPending && <small className="ai-setup-status" role="status">Keep Worthweave open. The download is several gigabytes and may take a while.</small>}{setup.isSuccess && <small className="ai-setup-success" role="status">Private AI is ready to use.</small>}{setup.isError && <small className="form-error" role="alert">Setup couldn’t finish: {String(setup.error)}</small>}</div>
   </section>;
 }

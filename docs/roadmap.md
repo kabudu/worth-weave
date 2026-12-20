@@ -11,6 +11,7 @@ Worthweave v1 is complete when a macOS user can onboard, import supported broker
 - [x] Robinhood UK monthly PDF import for individual brokerage and Stocks and Shares ISA accounts.
 - [x] First-run reporting-currency onboarding and editable local settings.
 - [x] Device-aware, explicitly approved local-AI runtime and model onboarding.
+- [x] Verify Rapid-MLX dependencies before use and offer an explicit repair in Settings.
 - [x] Deterministic open-quantity, average-cost, activity, and income projections.
 - [x] Position reconciliation against broker snapshots and explicit partial-history diagnostics.
 - [x] Market prices and FX rates with timestamps, sources, staleness, and manual overrides.

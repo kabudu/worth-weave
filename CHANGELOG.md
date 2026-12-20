@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.17] - 2026-12-20
+
+Worthweave now checks that Private AI has the security updates it needs before downloading a model or answering a question.
+
+### Security
+
+- New Rapid-MLX installations require filelock 4.7.0 or later and must pass a dependency compatibility check.
+- If Private AI is paused, choose **Settings → Private AI → Update private AI** to repair the installation without changing your model.
+- If you run Rapid-MLX separately, restart it after updating.
+
 ## [0.3.16] - 2026-12-09
 
 Worthweave can import Robinhood UK monthly statements that contain FX activity or trades pending settlement.
@@ -272,7 +282,8 @@ Worthweave 0.3.1 makes portfolio results easier to scan and keeps dependency aud
 - Loopback-only local AI access, restrictive content security policy, and owner-only local storage.
 - Update archives signed by a dedicated key and verified against a public key embedded in the application.
 
-[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.16...HEAD
+[Unreleased]: https://github.com/kabudu/worth-weave/compare/v0.3.17...HEAD
+[0.3.17]: https://github.com/kabudu/worth-weave/compare/v0.3.16...v0.3.17
 [0.3.16]: https://github.com/kabudu/worth-weave/compare/v0.3.15...v0.3.16
 [0.3.15]: https://github.com/kabudu/worth-weave/compare/v0.3.14...v0.3.15
 [0.3.14]: https://github.com/kabudu/worth-weave/compare/v0.3.13...v0.3.14

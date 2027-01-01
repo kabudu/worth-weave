@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Move the website to https://worth-weave.deliberium.ai/ and redirect old bookmarks.
+- Update zbus, zvariant and curve25519-dalek and remove the obsolete audit exception.
+
 ## [0.3.17] - 2026-12-20
 
 Worthweave now checks that Private AI has the security updates it needs before downloading a model or answering a question.

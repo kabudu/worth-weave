@@ -19,15 +19,4 @@ fi
 
 exceptions=(--ignore RUSTSEC-2026-0235)
 
-# RUSTSEC-2026-0620 explicitly excludes X25519's x-only multiplication.
-# Verify the exact reviewed version and sole caller across all targets.
-if grep -qx 'curve25519-dalek v4.1.3' <<< "$packages"; then
-  callers="$("${tree[@]}" --depth 1 --invert curve25519-dalek)"
-  if [[ "$callers" != $'curve25519-dalek v4.1.3\nx25519-dalek v2.0.1' ]]; then
-    echo "error: curve25519-dalek dependency graph changed; re-evaluate RUSTSEC-2026-0620" >&2
-    exit 1
-  fi
-  exceptions+=(--ignore RUSTSEC-2026-0620)
-fi
-
 cargo audit --file "$lockfile" "${exceptions[@]}"
